@@ -9,21 +9,98 @@
       .replace(/"/g, "&quot;");
   }
 
+  function resolveTarget(state) {
+    var rawHost = String(state.browserHost || "rank0tech.ac.th").toLowerCase().trim() || "rank0tech.ac.th";
+    var rawPath = state.browserPath || "/";
+    var host = rawHost;
+    var path = rawPath;
+
+    if (rawHost === "rank0tech.ac.th") {
+      if (rawPath === "/library") {
+        host = "library.rank0tech.ac.th";
+        path = "/";
+      } else if (rawPath === "/register") {
+        host = "reg.rank0tech.ac.th";
+        path = "/";
+      } else if (rawPath === "/api") {
+        host = "api.rank0tech.ac.th";
+        path = "/";
+      }
+    }
+
+    var serviceKey =
+      host === "library.rank0tech.ac.th"
+        ? "library"
+        : host === "reg.rank0tech.ac.th"
+          ? "register"
+          : host === "api.rank0tech.ac.th"
+            ? "api"
+            : "root";
+
+    return {
+      host: host,
+      path: path,
+      serviceKey: serviceKey,
+      url: "https://" + host + (path === "/" ? "/" : path)
+    };
+  }
+
+  function enrichResult(res, target, state, stageId) {
+    var out = res || {};
+    var inc =
+      state.view === "incidents" && state.incidentStates
+        ? state.incidentStates[state.activeIncidentId]
+        : null;
+    var sd = state.stageData || {};
+    var s4 = sd.s4 || {};
+    var sb = state.sandbox || {};
+    out.host = target.host;
+    out.path = target.path;
+    out.serviceKey = target.serviceKey;
+    out.method = "GET";
+    out.protocol = out.statusCode === 0 ? "TCP/ERR" : "HTTPS/1.1";
+    out.encoding = inc ? (inc.gzipEnabled ? "gzip" : "identity") : "gzip";
+    out.wafStatus = inc ? (inc.wafEnabled ? "ON" : "OFF") : "PASS";
+    out.xffStatus =
+      state.view === "incidents" && inc
+        ? inc.xffEnabled
+          ? "ON"
+          : "OFF"
+        : state.view === "sandbox"
+          ? sb.xffEnabled
+            ? "ON"
+            : "OFF"
+          : stageId === "stage-4"
+            ? s4.xffEnabled
+              ? "ON"
+              : "OFF"
+            : "N/A";
+    out.latencyMs =
+      out.statusCode === 0 ? 0 : out.cacheStatus === "HIT" ? 4 : out.statusCode >= 500 ? 48 : 14;
+    return out;
+  }
+
   function evaluate(state) {
-    var path = state.browserPath || "/";
+    var target = resolveTarget(state);
     var view = state.view || "stage";
-    var url = "https://rank0tech.ac.th" + (path === "/" ? "/" : path);
-
-    if (view === "sandbox") {
-      return evaluateSandbox(state, path, url);
-    }
-    if (view === "incidents") {
-      return evaluateIncident(state, path, url);
-    }
-
     var stageIdx = typeof state.currentStageIndex === "number" ? state.currentStageIndex : 0;
     var stageList = (global.GAME_DATA && global.GAME_DATA.stages) || [];
     var stageId = stageList[stageIdx] ? stageList[stageIdx].id : "stage-" + (stageIdx + 1);
+    var rawRes = evaluateInner(state, target, view, stageId);
+    return enrichResult(rawRes, target, state, stageId);
+  }
+
+  function evaluateInner(state, target, view, stageId) {
+    var path = target.path;
+    var url = target.url;
+
+    if (view === "sandbox") {
+      return evaluateSandbox(state, target, url);
+    }
+    if (view === "incidents") {
+      return evaluateIncident(state, target, url);
+    }
+
     var sd = state.stageData || {};
 
     if (stageId === "stage-0") {
@@ -176,11 +253,11 @@
           servedBy: "10.0.1.2 (Proxy IP ถูกแบน)",
           cacheStatus: "BLOCKED",
           failReason: "เปิด Rate Limit โดยไม่ส่ง X-Forwarded-For ทำให้หลังบ้านแบนไอพีของ Reverse Proxy เอง",
-          logLine: "GET " + path + " -> 429 Proxy Self-Ban (Missing XFF)"
+          logLine: "GET " + target.host + " -> 429 Proxy Self-Ban (Missing XFF)"
         };
       }
 
-      if (path === "/library") {
+      if (target.serviceKey === "library") {
         if (routes.library === "offline-node:9999") {
           return {
             statusCode: 502,
@@ -191,8 +268,8 @@
             outcome: "bad_gateway",
             servedBy: "offline-node:9999",
             cacheStatus: "NONE",
-            failReason: "Nginx ชี้ /library ไปยัง offline-node:9999 ที่ปิดอยู่",
-            logLine: "GET /library -> 502 Bad Gateway (offline-node:9999)"
+            failReason: "Nginx ชี้ library.rank0tech.ac.th ไปยัง offline-node:9999 ที่ปิดอยู่",
+            logLine: "GET library.rank0tech.ac.th -> 502 Bad Gateway (offline-node:9999)"
           };
         }
         if (routes.library !== "library-svc:4000") {
@@ -205,14 +282,14 @@
             outcome: "mismatch",
             servedBy: routes.library,
             cacheStatus: "PASS",
-            failReason: "/library ถูกส่งไปที่ " + routes.library + " แทนที่จะเป็น library-svc:4000",
-            logLine: "GET /library -> Misrouted to " + routes.library,
+            failReason: "library.rank0tech.ac.th ถูกส่งไปที่ " + routes.library + " แทนที่จะเป็น library-svc:4000",
+            logLine: "GET library.rank0tech.ac.th -> Misrouted to " + routes.library,
             mismatchTarget: routes.library
           };
         }
       }
 
-      if (path === "/register") {
+      if (target.serviceKey === "register") {
         if (routes.register === "offline-node:9999") {
           return {
             statusCode: 502,
@@ -223,8 +300,8 @@
             outcome: "bad_gateway",
             servedBy: "offline-node:9999",
             cacheStatus: "NONE",
-            failReason: "Nginx ชี้ /register ไปยัง offline-node:9999 จึงพ่น 502 เมื่อผู้ใช้กดลงทะเบียน",
-            logLine: "GET /register -> 502 Bad Gateway (offline-node:9999)"
+            failReason: "Nginx ชี้ reg.rank0tech.ac.th ไปยัง offline-node:9999 จึงพ่น 502 เมื่อผู้ใช้เปิดหน้าลงทะเบียน",
+            logLine: "GET reg.rank0tech.ac.th -> 502 Bad Gateway (offline-node:9999)"
           };
         }
         if (routes.register !== "register-svc:5000") {
@@ -237,8 +314,8 @@
             outcome: "mismatch",
             servedBy: routes.register,
             cacheStatus: "PASS",
-            failReason: "/register ถูกส่งไปที่ " + routes.register + " แทน register-svc:5000",
-            logLine: "GET /register -> Misrouted to " + routes.register,
+            failReason: "reg.rank0tech.ac.th ถูกส่งไปที่ " + routes.register + " แทน register-svc:5000",
+            logLine: "GET reg.rank0tech.ac.th -> Misrouted to " + routes.register,
             mismatchTarget: routes.register
           };
         }
@@ -254,14 +331,14 @@
         affectedStudents: hasAnyBroken ? 4900 : 0,
         outcome: "ok",
         servedBy:
-          path === "/library"
+          target.serviceKey === "library"
             ? "library-svc:4000"
-            : path === "/register"
+            : target.serviceKey === "register"
               ? "register-svc:5000"
               : "main-web:3000",
         cacheStatus: "PASS",
         failReason: "",
-        logLine: "GET " + path + " -> 200 OK"
+        logLine: "GET " + target.host + " -> 200 OK"
       };
     }
 
@@ -495,8 +572,9 @@
     };
   }
 
-  function evaluateSandbox(state, path, url) {
+  function evaluateSandbox(state, target, url) {
     var sb = state.sandbox || {};
+    var path = target.path;
     if (sb.dnsIp !== "203.0.113.10") {
       return {
         statusCode: 0,
@@ -547,7 +625,7 @@
       };
     }
 
-    if (sb.nginxBroken && path === "/register") {
+    if (sb.nginxBroken && target.serviceKey === "register") {
       return {
         statusCode: 502,
         statusLabel: "502 Bad Gateway",
@@ -557,8 +635,8 @@
         outcome: "bad_gateway",
         servedBy: "offline-node:9999",
         cacheStatus: "NONE",
-        failReason: "เส้นทาง /register ถูกชี้ไปที่ offline-node:9999",
-        logLine: "Sandbox GET /register -> 502",
+        failReason: "ซับโดเมน reg.rank0tech.ac.th ถูกชี้ไปที่ offline-node:9999",
+        logLine: "Sandbox GET reg.rank0tech.ac.th -> 502",
         loads: [0, 0, 0]
       };
     }
@@ -580,7 +658,8 @@
     return res;
   }
 
-  function evaluateIncident(state, path, url) {
+  function evaluateIncident(state, target, url) {
+    var path = target.path;
     var map = state.incidentStates || {};
     var inc = map[state.activeIncidentId];
     if (!inc) {
@@ -668,7 +747,7 @@
     }
 
     var routes = inc.routes || { library: "library-svc:4000", register: "register-svc:5000" };
-    if (path === "/register") {
+    if (target.serviceKey === "register") {
       if (routes.register === "offline-node:9999") {
         return {
           statusCode: 502,
@@ -679,8 +758,8 @@
           outcome: "bad_gateway",
           servedBy: "offline-node:9999",
           cacheStatus: "NONE",
-          failReason: "Nginx ชี้ /register ไปยัง offline-node:9999 จึงพ่น 502 Bad Gateway",
-          logLine: "Incident GET /register -> 502 Bad Gateway",
+          failReason: "Nginx ชี้ reg.rank0tech.ac.th ไปยัง offline-node:9999 จึงพ่น 502 Bad Gateway",
+          logLine: "Incident GET reg.rank0tech.ac.th -> 502 Bad Gateway",
           loads: [0, 0, 0]
         };
       }
@@ -694,15 +773,15 @@
           outcome: "mismatch",
           servedBy: routes.register,
           cacheStatus: "PASS",
-          failReason: "/register ถูกส่งไปที่ " + routes.register + " แทน register-svc:5000",
-          logLine: "Incident GET /register -> Misrouted to " + routes.register,
+          failReason: "reg.rank0tech.ac.th ถูกส่งไปที่ " + routes.register + " แทน register-svc:5000",
+          logLine: "Incident GET reg.rank0tech.ac.th -> Misrouted to " + routes.register,
           mismatchTarget: routes.register,
           loads: [2, 0, 0]
         };
       }
     }
 
-    if (path === "/library") {
+    if (target.serviceKey === "library") {
       if (routes.library === "offline-node:9999") {
         return {
           statusCode: 502,
@@ -713,8 +792,8 @@
           outcome: "bad_gateway",
           servedBy: "offline-node:9999",
           cacheStatus: "NONE",
-          failReason: "Nginx ชี้ /library ไปยัง offline-node:9999 จึงพ่น 502 Bad Gateway",
-          logLine: "Incident GET /library -> 502 Bad Gateway",
+          failReason: "Nginx ชี้ library.rank0tech.ac.th ไปยัง offline-node:9999 จึงพ่น 502 Bad Gateway",
+          logLine: "Incident GET library.rank0tech.ac.th -> 502 Bad Gateway",
           loads: [0, 0, 0]
         };
       }
@@ -728,15 +807,15 @@
           outcome: "mismatch",
           servedBy: routes.library,
           cacheStatus: "PASS",
-          failReason: "/library ถูกส่งไปที่ " + routes.library + " แทน library-svc:4000",
-          logLine: "Incident GET /library -> Misrouted to " + routes.library,
+          failReason: "library.rank0tech.ac.th ถูกส่งไปที่ " + routes.library + " แทน library-svc:4000",
+          logLine: "Incident GET library.rank0tech.ac.th -> Misrouted to " + routes.library,
           mismatchTarget: routes.library,
           loads: [2, 0, 0]
         };
       }
     }
 
-    if (path === "/api" && !inc.wafEnabled) {
+    if (target.serviceKey === "api" && !inc.wafEnabled) {
       return {
         statusCode: 200,
         statusLabel: "200 OK (WAF ช่องโหว่)",
@@ -746,8 +825,8 @@
         outcome: "warn_waf",
         servedBy: activeProxy + " -> api-svc (ไร้ WAF)",
         cacheStatus: inc.cacheEnabled ? "HIT" : "MISS",
-        failReason: "พบคำขอ SQL Injection ทะลุถึง /api เพราะยังไม่เปิด WAF (Layer 7)",
-        logLine: "Incident GET /api -> SQLi bypassed without WAF",
+        failReason: "พบคำขอ SQL Injection ทะลุถึง api.rank0tech.ac.th เพราะยังไม่เปิด WAF (Layer 7)",
+        logLine: "Incident GET api.rank0tech.ac.th -> SQLi bypassed without WAF",
         loads: [2, 2, 2]
       };
     }
@@ -769,7 +848,7 @@
       if (!inc.wafEnabled) {
         res.uptimePct = 84;
         res.affectedStudents = 2100;
-        res.failReason = "ระบบยังไม่เปิด WAF ป้องกันการโจมตี Layer 7 บน /api";
+        res.failReason = "ระบบยังไม่เปิด WAF ป้องกันการโจมตี Layer 7 บน api.rank0tech.ac.th";
       } else if (!inc.gzipEnabled) {
         res.uptimePct = 88;
         res.affectedStudents = 1600;
@@ -784,12 +863,13 @@
   }
 
   function renderErrorBody(res) {
+    var displayHost = res.host || "rank0tech.ac.th";
     if (res.statusCode === 0) {
       return (
         '<div class="sim-err-page is-fatal">' +
         '<div class="sim-err-code">' + escapeHtml(res.statusLabel || "ERR_CONNECTION_REFUSED") + "</div>" +
         '<h4>ไม่สามารถเข้าถึงเว็บไซต์นี้ได้</h4>' +
-        "<p>เบราว์เซอร์ไม่สามารถเชื่อมต่อกับ <code>rank0tech.ac.th</code></p>" +
+        "<p>เบราว์เซอร์ไม่สามารถเชื่อมต่อกับ <code>" + escapeHtml(displayHost) + "</code></p>" +
         '<div class="sim-err-cause">สาเหตุจำลอง: ' + escapeHtml(res.failReason) + "</div>" +
         "</div>"
       );
@@ -800,7 +880,7 @@
         '<div class="sim-err-page is-fatal">' +
         '<div class="sim-err-code">ERR_CERT_DATE_INVALID</div>' +
         "<h4>การเชื่อมต่อไม่ปลอดภัย (ใบรับรอง TLS หมดอายุ)</h4>" +
-        "<p>ใบรับรอง HTTPS ของ <code>rank0tech.ac.th</code> หมดอายุที่ Reverse Proxy ใช้คำสั่ง <code>ssl renew</code> หรือต่ออายุผ่าน ACME</p>" +
+        "<p>ใบรับรอง HTTPS ของ <code>" + escapeHtml(displayHost) + "</code> หมดอายุที่ Reverse Proxy ใช้คำสั่ง <code>ssl renew</code> หรือต่ออายุผ่าน ACME</p>" +
         '<div class="sim-err-cause">สาเหตุจำลอง: ' + escapeHtml(res.failReason) + "</div>" +
         "</div>"
       );
@@ -834,18 +914,18 @@
     );
   }
 
-  function renderPortalBody(path, res) {
+  function renderPortalBody(target, res) {
     if (res.outcome === "mismatch") {
       return (
         '<div class="sim-mismatch-banner">' +
-        "ส่งคำขอมาที่พาธ <code>" + escapeHtml(path) + "</code> แต่ Nginx ดันส่งต่อไปที่ <code>" +
+        "ส่งคำขอมาที่โดเมน <code>" + escapeHtml(target.host) + "</code> แต่ Nginx ดันส่งต่อไปที่ <code>" +
         escapeHtml(res.mismatchTarget) + "</code> จึงเปิดผิดระบบ" +
         "</div>" +
         renderPortalHome(false)
       );
     }
 
-    if (path === "/library") {
+    if (target.serviceKey === "library") {
       return (
         '<div class="sim-subpage">' +
         '<div class="sim-subpage-head">' +
@@ -861,12 +941,12 @@
       );
     }
 
-    if (path === "/register") {
+    if (target.serviceKey === "register") {
       return (
         '<div class="sim-subpage">' +
         '<div class="sim-subpage-head">' +
         '<span class="sim-orange-tag">register-svc:5000</span>' +
-        "<h4>ระบบลงทะเบียนเรียนออนไลน์ (ตัวอย่าง ภาคการศึกษา 1)</h4>" +
+        "<h4>ระบบลงทะเบียนเรียนออนไลน์ (reg.rank0tech.ac.th)</h4>" +
         "</div>" +
         '<table class="sim-reg-table">' +
         "<thead><tr><th>รหัสวิชา</th><th>รายวิชา</th><th>ที่นั่ง</th><th>สถานะ</th></tr></thead>" +
@@ -879,11 +959,11 @@
       );
     }
 
-    if (path === "/api") {
+    if (target.serviceKey === "api") {
       var wafBadge =
         res.outcome === "warn_waf"
-          ? '<div class="sim-warn-banner">WAF ALERT: พบคำขอ ?id=1 OR 1=1 ทะลุถึงหลังบ้านเพราะยังไม่เปิด WAF</div>'
-          : '<div class="sim-api-ok">WAF Layer 7: ป้องกัน SQLi/XSS เรียบร้อย</div>';
+          ? '<div class="sim-warn-banner">WAF ALERT: พบคำขอ ?id=1 OR 1=1 ทะลุถึง api.rank0tech.ac.th เพราะยังไม่เปิด WAF</div>'
+          : '<div class="sim-api-ok">WAF Layer 7: ป้องกัน SQLi/XSS บน api.rank0tech.ac.th เรียบร้อย</div>';
       return (
         wafBadge +
         '<div class="sim-subpage">' +
@@ -912,28 +992,42 @@
       '<div class="sim-uni-hero-text">' +
       '<div class="sim-uni-eyebrow">พอร์ทัลกลางมหาวิทยาลัย · ปีการศึกษาจำลอง</div>' +
       "<h4>มหาวิทยาลัยเทคโนโลยีอันดับ 0 ของประเทศไทย</h4>" +
-      "<p>ศูนย์รวมระบบลงทะเบียน ห้องสมุด และประกาศวิชาการ ภายใต้สถาปัตยกรรม Proxy</p>" +
+      "<p>ศูนย์รวมระบบลงทะเบียน ห้องสมุด และประกาศวิชาการ ภายใต้สถาปัตยกรรม Subdomain &amp; Reverse Proxy</p>" +
       "</div>" +
-      '<button type="button" class="sim-uni-cta" data-sim-nav="/register">เปิดระบบลงทะเบียน</button>' +
+      '<button type="button" class="sim-uni-cta" data-sim-host="reg.rank0tech.ac.th" data-sim-path="/">เปิดระบบลงทะเบียน</button>' +
       "</div>" +
       '<div class="sim-uni-tiles">' +
-      '<button type="button" class="sim-uni-tile" data-sim-nav="/register"><strong>ลงทะเบียนเรียน</strong><span>register-svc:5000</span></button>' +
-      '<button type="button" class="sim-uni-tile" data-sim-nav="/library"><strong>สำนักหอสมุด</strong><span>library-svc:4000</span></button>' +
-      '<button type="button" class="sim-uni-tile" data-sim-nav="/old-service"><strong>ระบบเก่าย้ายพอร์ต</strong><span>/old-service</span></button>' +
-      '<button type="button" class="sim-uni-tile" data-sim-nav="/secret-page"><strong>หน้าทดสอบ 404</strong><span>/secret-page</span></button>' +
+      '<button type="button" class="sim-uni-tile" data-sim-host="reg.rank0tech.ac.th" data-sim-path="/"><strong>ลงทะเบียนเรียน</strong><span>reg.rank0tech.ac.th</span></button>' +
+      '<button type="button" class="sim-uni-tile" data-sim-host="library.rank0tech.ac.th" data-sim-path="/"><strong>สำนักหอสมุด</strong><span>library.rank0tech.ac.th</span></button>' +
+      '<button type="button" class="sim-uni-tile" data-sim-host="rank0tech.ac.th" data-sim-path="/old-service"><strong>ระบบเก่าย้ายพอร์ต</strong><span>/old-service</span></button>' +
+      '<button type="button" class="sim-uni-tile" data-sim-host="rank0tech.ac.th" data-sim-path="/secret-page"><strong>หน้าทดสอบ 404</strong><span>/secret-page</span></button>' +
       "</div>" +
       '<div class="sim-uni-news">' +
       '<div class="sim-news-card"><strong>ประกาศเปิดระบบลงทะเบียนรอบแรก</strong><span>คลัสเตอร์หลักพร้อมรับโหลดผ่าน Reverse Proxy</span></div>' +
-      '<div class="sim-news-card"><strong>คู่มือเฝ้าระวังเว็บล่ม</strong><span>ตรวจ DNS, Port 80/443 และ VIP Failover</span></div>' +
+      '<div class="sim-news-card"><strong>คู่มือเฝ้าระวังเว็บล่ม</strong><span>ตรวจ DNS, Virtual Host และ VIP Failover</span></div>' +
       "</div>"
     );
   }
 
+  function compactServiceLabel(target) {
+    if (target.serviceKey === "library") return "สำนักหอสมุด · library.rank0tech.ac.th";
+    if (target.serviceKey === "register") return "ระบบลงทะเบียนเรียน · reg.rank0tech.ac.th";
+    if (target.serviceKey === "api") return "API Gateway · api.rank0tech.ac.th";
+    if (target.path === "/old-service") return "ระบบเก่า · " + target.host + "/old-service";
+    if (target.path === "/secret-page") return "เส้นทางทดสอบ · " + target.host + "/secret-page";
+    return "มหาวิทยาลัยเทคโนโลยีอันดับ 0 ของประเทศไทย";
+  }
+
   function render(mountEl, state, evalResult, callbacks) {
     if (!mountEl) return;
+    var target = resolveTarget(state);
     var res = evalResult || evaluate(state);
-    var path = state.browserPath || "/";
     callbacks = callbacks || {};
+
+    var stageIdx = typeof state.currentStageIndex === "number" ? state.currentStageIndex : 0;
+    var stageList = (global.GAME_DATA && global.GAME_DATA.stages) || [];
+    var stageId = stageList[stageIdx] ? stageList[stageIdx].id : "";
+    var expanded = !!state.browserExpanded || state.view === "sandbox";
 
     var pillClass =
       res.statusCode === 200
@@ -944,35 +1038,71 @@
           ? "is-warn"
           : "is-err";
 
-    var paths = [
-      { id: "/", label: "/ หน้าแรก" },
-      { id: "/library", label: "/library" },
-      { id: "/register", label: "/register" }
+    var showSubdomainTabs =
+      expanded ||
+      state.view === "incidents" ||
+      state.view === "sandbox" ||
+      stageId === "stage-4";
+
+    var hostTabs = [
+      { host: "rank0tech.ac.th", path: "/", label: "rank0tech.ac.th" },
+      { host: "library.rank0tech.ac.th", path: "/", label: "library.rank0tech.ac.th" },
+      { host: "reg.rank0tech.ac.th", path: "/", label: "reg.rank0tech.ac.th" }
     ];
     if (state.view === "incidents") {
-      paths.push({ id: "/api", label: "/api" });
+      hostTabs.push({ host: "api.rank0tech.ac.th", path: "/", label: "api.rank0tech.ac.th" });
     }
 
-    var pathTabsHtml = paths
-      .map(function (p) {
-        var active = path === p.id ? " is-active" : "";
-        return (
-          '<button type="button" class="sim-path-tab' +
-          active +
-          '" data-sim-path="' +
-          p.id +
-          '">' +
-          escapeHtml(p.label) +
-          "</button>"
-        );
-      })
-      .join("");
+    var pathTabsHtml = showSubdomainTabs
+      ? '<div class="sim-path-tabs">' +
+        hostTabs
+          .map(function (t) {
+            var active = target.host === t.host && target.path === "/" ? " is-active" : "";
+            return (
+              '<button type="button" class="sim-path-tab' +
+              active +
+              '" data-sim-host="' +
+              escapeHtml(t.host) +
+              '" data-sim-path="' +
+              escapeHtml(t.path) +
+              '">' +
+              escapeHtml(t.label) +
+              "</button>"
+            );
+          })
+          .join("") +
+        '<span class="sim-served-meta">' +
+        escapeHtml(res.servedBy) +
+        "</span>" +
+        "</div>"
+      : "";
 
     var isPortalOk = res.statusCode === 200;
-    var bodyContent = isPortalOk ? renderPortalBody(path, res) : renderErrorBody(res);
+    var compactSummary = "";
+    if (!expanded) {
+      var hasIssue = !isPortalOk || res.outcome === "warn_ok" || res.outcome === "mismatch" || res.outcome === "warn_waf";
+      var issueCls = !isPortalOk || res.outcome === "mismatch" || res.outcome === "warn_waf" ? "is-err" : hasIssue ? "is-warn" : "is-ok";
+      var compactMsg = hasIssue && res.failReason ? res.failReason : compactServiceLabel(target);
+      compactSummary =
+        '<div class="sim-compact-body ' +
+        issueCls +
+        '">' +
+        '<div class="sim-compact-left">' +
+        '<span class="sim-portal-mark">#0</span>' +
+        '<span class="sim-compact-title">' +
+        escapeHtml(compactMsg) +
+        "</span>" +
+        "</div>" +
+        '<button type="button" class="sim-expand-inline" data-sim-expand="1">ดูหน้าเว็บเต็ม</button>' +
+        "</div>";
+    }
+
+    var bodyContent = isPortalOk ? renderPortalBody(target, res) : renderErrorBody(res);
 
     mountEl.innerHTML =
-      '<div class="sim-browser-chrome">' +
+      '<div class="sim-browser-chrome' +
+      (expanded ? "" : " is-compact") +
+      '">' +
       '<div class="sim-browser-bar">' +
       '<div class="sim-url-box" title="' +
       escapeHtml(res.url) +
@@ -991,52 +1121,107 @@
       "</span>" +
       '<button type="button" class="sim-refresh-btn" data-sim-refresh="1" aria-label="รีเฟรชหน้าเว็บจำลอง">โหลดซ้ำ</button>' +
       "</div>" +
-      '<div class="sim-path-tabs">' +
       pathTabsHtml +
-      '<span class="sim-served-meta">' +
-      escapeHtml(res.servedBy) +
-      "</span>" +
-      "</div>" +
-      '<div class="sim-viewport">' +
-      '<header class="sim-portal-header">' +
-      '<div class="sim-portal-brand">' +
-      '<span class="sim-portal-mark">#0</span>' +
-      "<span>มหาวิทยาลัยเทคโนโลยีอันดับ 0 ของประเทศไทย</span>" +
-      "</div>" +
-      '<nav class="sim-portal-nav">' +
-      '<button type="button" data-sim-nav="/">หน้าหลัก</button>' +
-      '<button type="button" data-sim-nav="/library">หอสมุด</button>' +
-      '<button type="button" data-sim-nav="/register">ลงทะเบียน</button>' +
-      "</nav>" +
-      "</header>" +
-      '<div class="sim-portal-body">' +
-      bodyContent +
-      "</div>" +
-      "</div>" +
+      (expanded
+        ? '<div class="sim-viewport">' +
+          '<header class="sim-portal-header">' +
+          '<div class="sim-portal-brand">' +
+          '<span class="sim-portal-mark">#0</span>' +
+          "<span>มหาวิทยาลัยเทคโนโลยีอันดับ 0 ของประเทศไทย</span>" +
+          "</div>" +
+          '<nav class="sim-portal-nav">' +
+          '<button type="button" data-sim-host="rank0tech.ac.th" data-sim-path="/">หน้าหลัก</button>' +
+          '<button type="button" data-sim-host="library.rank0tech.ac.th" data-sim-path="/">หอสมุด</button>' +
+          '<button type="button" data-sim-host="reg.rank0tech.ac.th" data-sim-path="/">ลงทะเบียน</button>' +
+          "</nav>" +
+          "</header>" +
+          '<div class="sim-portal-body">' +
+          bodyContent +
+          "</div>" +
+          "</div>"
+        : compactSummary) +
       "</div>";
 
-    mountEl.querySelectorAll("[data-sim-path], [data-sim-nav]").forEach(function (btn) {
+    mountEl.querySelectorAll("[data-sim-host], [data-sim-path], [data-sim-nav]").forEach(function (btn) {
       btn.addEventListener("click", function () {
-        var nextPath =
-          btn.getAttribute("data-sim-path") || btn.getAttribute("data-sim-nav") || "/";
+        var nextHost = btn.getAttribute("data-sim-host") || "rank0tech.ac.th";
+        var nextPath = btn.getAttribute("data-sim-path") || btn.getAttribute("data-sim-nav") || "/";
         if (typeof callbacks.onNavigate === "function") {
-          callbacks.onNavigate(nextPath);
+          callbacks.onNavigate({ host: nextHost, path: nextPath });
         }
       });
     });
+
+    var expBtn = mountEl.querySelector("[data-sim-expand]");
+    if (expBtn) {
+      expBtn.addEventListener("click", function () {
+        if (typeof callbacks.onToggleExpand === "function") {
+          callbacks.onToggleExpand();
+        }
+      });
+    }
 
     var refBtn = mountEl.querySelector("[data-sim-refresh]");
     if (refBtn) {
       refBtn.addEventListener("click", function () {
         if (typeof callbacks.onRefresh === "function") {
-          callbacks.onRefresh(path);
+          callbacks.onRefresh(target.path, target.host);
         }
       });
     }
   }
 
+  function renderTrace(mountEl, traceList) {
+    if (!mountEl) return;
+    var rows = Array.isArray(traceList) ? traceList : [];
+    if (rows.length === 0) {
+      mountEl.innerHTML =
+        '<div class="trace-empty">ยังไม่มีคำขอเครือข่าย ลองกดโหลดซ้ำหรือสั่งคำสั่งในเทอร์มินัลเพื่อดูสถานะและ Header</div>';
+      return;
+    }
+
+    var bodyHtml = rows
+      .slice(0, 10)
+      .map(function (row) {
+        var statusCls =
+          row.badgeType === "dns"
+            ? "is-dns"
+            : row.statusCode === 200 && row.outcome !== "mismatch" && row.outcome !== "warn_waf"
+              ? "is-ok"
+              : row.statusCode === 404 || row.outcome === "warn_ok"
+                ? "is-warn"
+                : "is-err";
+        var metaText =
+          (row.servedBy || "-") +
+          " · Cache:" +
+          (row.cacheStatus || "NONE") +
+          " · Gzip:" +
+          (row.encoding === "gzip" ? "on" : "off") +
+          " · XFF:" +
+          (row.xffStatus || "N/A");
+        return (
+          "<tr>" +
+          '<td class="trace-ts">' + escapeHtml(row.ts || "") + "</td>" +
+          '<td class="trace-host">' + escapeHtml(row.target || "") + "</td>" +
+          '<td><span class="trace-badge ' + statusCls + '">' + escapeHtml(row.statusText || "") + "</span></td>" +
+          '<td class="trace-meta">' + escapeHtml(metaText) + "</td>" +
+          "</tr>"
+        );
+      })
+      .join("");
+
+    mountEl.innerHTML =
+      '<div class="trace-wrap">' +
+      '<table class="trace-table">' +
+      "<thead><tr><th>เวลา</th><th>ปลายทาง</th><th>ผลลัพธ์</th><th>Upstream &amp; Headers</th></tr></thead>" +
+      "<tbody>" +
+      bodyHtml +
+      "</tbody></table></div>";
+  }
+
   global.BrowserPreview = {
     evaluate: evaluate,
-    render: render
+    render: render,
+    renderTrace: renderTrace
   };
 })(window);

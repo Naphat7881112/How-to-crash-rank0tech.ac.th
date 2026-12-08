@@ -56,8 +56,8 @@
           desc: "Forward Proxy อยู่ฝั่งผู้ใช้เพื่อกรองหรือซ่อนตัวตนขาออก ส่วน Reverse Proxy อยู่หน้าเซิร์ฟเวอร์เพื่อรับหน้าเสื่อและซ่อนโครงสร้างหลังบ้าน"
         },
         {
-          term: "Nginx proxy_pass",
-          desc: "คำสั่งใน Nginx สำหรับส่งต่อคำขอจากเส้นทาง URL (เช่น /library) ไปยังบริการหลังบ้านที่อยู่คนละพอร์ตหรือคนละเครื่อง"
+          term: "Nginx proxy_pass & Virtual Host (server_name)",
+          desc: "คำสั่งใน Nginx สำหรับแยกส่งคำขอตามซับโดเมน (server_name เช่น library.rank0tech.ac.th และ reg.rank0tech.ac.th) ไปยังบริการหลังบ้านที่อยู่คนละพอร์ตหรือคนละเครื่อง"
         },
         {
           term: "X-Forwarded-For (XFF)",
@@ -147,9 +147,9 @@
         title: "ตั้งค่า Nginx proxy_pass ชี้โหนดตาย",
         stageRef: "ด่าน 4",
         severity: "critical",
-        symptom: "กดเข้า /library หรือ /register แล้วเจอหน้า Nginx 502 Bad Gateway ทันทีทั้งที่หน้าแรก (/) ยังเข้าได้",
-        cause: "ค่า proxy_pass ชี้ไปยัง offline-node:9999 หรือผิดพอร์ตของ service หลังบ้าน",
-        prevention: "ตรวจสอบ upstream hostname และ port ในไฟล์ Nginx ด้วย nginx -t และทดสอบทีละ route หลัง Reload"
+        symptom: "เปิด library.rank0tech.ac.th หรือ reg.rank0tech.ac.th แล้วเจอหน้า Nginx 502 Bad Gateway ทันทีทั้งที่หน้าหลัก (rank0tech.ac.th) ยังเข้าได้",
+        cause: "ค่า proxy_pass ในบล็อก server_name ชี้ไปยัง offline-node:9999 หรือผิดพอร์ตของ service หลังบ้าน",
+        prevention: "ตรวจสอบ server_name, upstream hostname และ port ในไฟล์ Nginx ด้วย nginx -t และทดสอบทีละซับโดเมนหลัง Reload"
       },
       {
         id: "crash-xff-ban",
@@ -314,7 +314,7 @@
     capstone: [
       {
         id: "cap-1",
-        prompt: "ส่วนที่ 1: เมื่อผู้ใช้เปิด https://rank0tech.ac.th/register ต้องใช้กลไกใดจากหน้าด่านถึงหลังบ้านจึงจะไม่เปิดช่องโหว่ให้ล่มง่าย",
+        prompt: "ส่วนที่ 1: เมื่อผู้ใช้เปิด https://reg.rank0tech.ac.th ต้องใช้กลไกใดจากหน้าด่านถึงหลังบ้านจึงจะไม่เปิดช่องโหว่ให้ล่มง่าย",
         options: [
           "ปล่อยให้ DNS ชี้ตรงเข้าพอร์ต 5000 ของเครื่อง register-svc โดยไม่ผ่าน Proxy",
           "ให้ DNS ชี้มายัง Virtual IP ของ Reverse Proxy คู่ แล้วใช้ Routing + Rate Limiting + Load Balancing ส่งต่อเข้าคลัสเตอร์ภายใน",
@@ -869,20 +869,20 @@
         crashIds: ["crash-502", "crash-xff-ban"],
         badge: "ด่าน 4 · Nginx & XFF",
         title: "ชี้เส้นทางพัง 502 + แบน Proxy ตัวเอง 429",
-        subtitle: "จับอาการ 502 บน /register และทดสอบกับดัก 429 Self-Ban ก่อนแก้ด้วย proxy_pass กับ X-Forwarded-For",
+        subtitle: "จับอาการ 502 บน reg.rank0tech.ac.th และทดสอบกับดัก 429 Self-Ban ก่อนแก้ด้วย server_name, proxy_pass และ X-Forwarded-For",
         metaphor: "Proxy ก็เหมือนคนกลางหน้าประตูที่คอยรับซองคำขอจากทุกคนแล้วส่งต่อในชื่อตัวเอง หากไม่แปะชื่อคนส่งจริงไว้ด้วย เวลามีคนป่วนระบบหลังบ้านก็จะเผลอแบน Proxy เสียเอง",
         skippable: false,
         interactionType: "nginx-config",
         discoveries: [
           {
             triggerObjId: "obj-4-crash",
-            title: "ท่อชี้ผิดพอร์ต = 502 เฉพาะหน้า",
-            insight: "แม้หน้า / จะเข้าได้ปกติ แต่เมื่อ /register ชี้ไป offline-node:9999 ระบบลงทะเบียนจะพ่น 502 ทันที"
+            title: "ท่อชี้ผิดพอร์ต = 502 เฉพาะซับโดเมน",
+            insight: "แม้หน้าหลัก rank0tech.ac.th จะเข้าได้ปกติ แต่เมื่อ reg.rank0tech.ac.th ชี้ไป offline-node:9999 ระบบลงทะเบียนจะพ่น 502 ทันที"
           },
           {
             triggerObjId: "obj-4-config",
-            title: "Proxy เดียวแยกจ่ายหลายบริการ",
-            insight: "โดเมนเดียวสามารถกระจาย /library ไปพอร์ต 4000 และ /register ไปพอร์ต 5000 ได้ครบ 200 OK"
+            title: "Proxy เดียวแยกจ่ายหลายซับโดเมนด้วย server_name",
+            insight: "Reverse Proxy 1 เครื่องสามารถใช้ server_name แยก library.rank0tech.ac.th ไปพอร์ต 4000 และ reg.rank0tech.ac.th ไปพอร์ต 5000 ได้ครบ 200 OK"
           },
           {
             triggerObjId: "obj-4-xff",
@@ -891,8 +891,8 @@
           }
         ],
         objectives: [
-          { id: "obj-4-crash", subPageId: "nginx", label: "ทดสอบเส้นทางที่ชี้ผิดจนหน้า /register พ่น 502 Bad Gateway", act: "sabotage" },
-          { id: "obj-4-config", subPageId: "nginx", label: "แก้ /library -> library-svc:4000 และ /register -> register-svc:5000 จนได้ 200 OK", act: "repair" },
+          { id: "obj-4-crash", subPageId: "nginx", label: "ทดสอบซับโดเมนที่ชี้ผิดจน reg.rank0tech.ac.th พ่น 502 Bad Gateway", act: "sabotage" },
+          { id: "obj-4-config", subPageId: "nginx", label: "แก้บล็อก library.rank0tech.ac.th -> library-svc:4000 และ reg.rank0tech.ac.th -> register-svc:5000 จนได้ 200 OK", act: "repair" },
           { id: "obj-4-xff", subPageId: "xff", label: "ทดลองเปิด Rate Limit จน Proxy โดนแบน 429 แล้วเปิด X-Forwarded-For เพื่อปลดแบน", act: "repair" }
         ],
         subPages: [
@@ -901,13 +901,13 @@
             label: "1. แก้ Nginx (502 -> 200)",
             kind: "stage-4-nginx",
             showHint: true,
-            inquiryPrompt: "กด Reload ค่าเริ่มต้นเพื่อดูอาการ 502 ก่อน แล้วค่อยจับคู่ /library กับ /register ให้ตรงพอร์ต",
+            inquiryPrompt: "กด Reload ค่าเริ่มต้นเพื่อดูอาการ 502 ก่อน แล้วค่อยจับคู่ server_name library.rank0tech.ac.th กับ reg.rank0tech.ac.th ให้ตรงพอร์ต",
             hints: [
-              "แนวคิด: กด Reload & ทดสอบดูอาการ 502 จากค่าเริ่มต้นก่อน แล้วแก้ไขบรรทัด proxy_pass ในบล็อก /library และ /register ให้ตรงพอร์ต",
-              "จุดสังเกต: ตรวจไฟล์ Config ให้แน่ใจว่ามี ; ปิดท้ายบรรทัด โดย /library คือ :4000 และ /register คือ :5000",
-              "เฉลย: กด 'Reload Nginx & ทดสอบ Routing' หนึ่งครั้งเพื่อดู 502 จากนั้นแก้บรรทัด /register เป็น `proxy_pass http://register-svc:5000;` แล้วกด Reload อีกครั้ง"
+              "แนวคิด: กด Reload & ทดสอบดูอาการ 502 จากค่าเริ่มต้นก่อน แล้วแก้ไขบรรทัด proxy_pass ในบล็อกของ library.rank0tech.ac.th และ reg.rank0tech.ac.th ให้ตรงพอร์ต",
+              "จุดสังเกต: ตรวจไฟล์ Config ให้แน่ใจว่ามี ; ปิดท้ายบรรทัด โดย library.rank0tech.ac.th คือ :4000 และ reg.rank0tech.ac.th คือ :5000",
+              "เฉลย: กด 'Reload Nginx & ทดสอบ Routing' หนึ่งครั้งเพื่อดู 502 จากนั้นแก้ proxy_pass ในบล็อก `server_name reg.rank0tech.ac.th;` เป็น `proxy_pass http://register-svc:5000;` แล้วกด Reload อีกครั้ง"
             ],
-            lead: "ค่า Nginx ตอนนี้มีจุดชี้ผิดไปยัง offline-node:9999 ลองกด Reload เพื่อจับอาการ 502 แล้วแก้ไขไฟล์ config ให้ถูกต้อง"
+            lead: "ค่า Nginx ตอนนี้มีบล็อกซับโดเมนที่ชี้ผิดไปยัง offline-node:9999 ลองกด Reload เพื่อจับอาการ 502 แล้วแก้ไขไฟล์ config ให้ถูกต้อง"
           },
           {
             id: "xff",
@@ -931,8 +931,8 @@
             lead: "สรุปกลไก Routing และ Header X-Forwarded-For จากเหตุการณ์ 502 และ 429 ที่คุณทดสอบ",
             cards: [
               {
-                title: "Routing ด้วย proxy_pass",
-                body: "URL พาธ `/` ไปหน้าหลัก (:3000), `/library` ไปห้องสมุด (:4000), `/register` ไปลงทะเบียน (:5000) ถ้าตั้งชี้ผิดหรือชี้โหนดตายจะพ่น 502 ทันที"
+                title: "Virtual Host ด้วย server_name & proxy_pass",
+                body: "Nginx แยกซับโดเมน `rank0tech.ac.th` ไปหน้าหลัก (:3000), `library.rank0tech.ac.th` ไปห้องสมุด (:4000), `reg.rank0tech.ac.th` ไปลงทะเบียน (:5000) ถ้าตั้งชี้ผิดหรือชี้โหนดตายจะพ่น 502 ทันที"
               },
               {
                 title: "กับดัก 429 Proxy Self-Ban (ขาด XFF)",
@@ -970,15 +970,15 @@
             },
             {
               id: "q-4-2",
-              question: "ในแผนผัง Routing ของ Nginx ถ้าตั้ง /library และ /register ให้ชี้ไปที่ library-svc:4000 ทั้งคู่ จะเกิดผลลัพธ์ใด",
+              question: "ในแผนผัง Routing ของ Nginx ถ้าตั้ง server_name library.rank0tech.ac.th และ reg.rank0tech.ac.th ให้ชี้ไปที่ library-svc:4000 ทั้งคู่ จะเกิดผลลัพธ์ใด",
               choices: [
-                "ผู้ใช้ที่กดเข้าหน้าลงทะเบียน (/register) จะไปโผล่ที่บริการห้องสมุดแทน",
+                "ผู้ใช้ที่เปิดหน้าลงทะเบียน (reg.rank0tech.ac.th) จะไปโผล่ที่บริการห้องสมุดแทน",
                 "เบราว์เซอร์จะสร้างบริการลงทะเบียนขึ้นมาใหม่เอง",
                 "ค่า X-Forwarded-For จะลบตัวเอง",
                 "Reverse Proxy จะสลับเป็น Forward Proxy"
               ],
               correctIndex: 0,
-              explanation: "Nginx ส่งคำขอตาม proxy_pass ที่ระบุไว้ตรงตัว ดังนั้นหากกำหนดปลายทางผิด ทราฟฟิกของ /register ก็จะถูกส่งไปผิดบริการ",
+              explanation: "Nginx ส่งคำขอตาม proxy_pass ที่ระบุในแต่ละ server_name ดังนั้นหากกำหนดปลายทางผิด ทราฟฟิกของ reg.rank0tech.ac.th ก็จะถูกส่งไปผิดบริการ",
               singleAttempt: true,
               shuffleChoices: true
             },
@@ -1370,12 +1370,12 @@
         code: "INC-02",
         difficulty: "easy",
         diffLabel: "ง่าย-กลาง",
-        title: "หน้าหลักเข้าได้ แต่ /register พ่น 502 และ /library ผิดหน้า",
+        title: "หน้าหลักเข้าได้ แต่ reg.rank0tech.ac.th พ่น 502 และ library.rank0tech.ac.th ผิดหน้า",
         ticketTime: "09:15 น.",
-        ticketText: "หน้าแรกเข้าได้ปกติ แต่พอกดเข้า /register เจอ 502 Bad Gateway ส่วน /library เปิดแล้วกลับได้เนื้อหาผิดระบบ",
+        ticketText: "หน้าหลัก rank0tech.ac.th เข้าได้ปกติ แต่พอเปิด reg.rank0tech.ac.th เจอ 502 Bad Gateway ส่วน library.rank0tech.ac.th เปิดแล้วกลับได้เนื้อหาผิดระบบ",
         layout: "routing",
         clues: [
-          { id: "http", label: "เช็ก /register" },
+          { id: "http", label: "เช็ก reg.rank0tech.ac.th" },
           { id: "logs", label: "อ่าน error.log" }
         ],
         initialState: {
@@ -1393,25 +1393,25 @@
           botFlood: false,
           routes: { library: "main-web:3000", register: "offline-node:9999" }
         },
-        initialNginx: "server {\n  server_name rank0tech.ac.th;\n\n  location / {\n    proxy_pass http://main-web:3000;\n  }\n\n  location /library {\n    proxy_pass http://main-web:3000;\n  }\n\n  location /register {\n    proxy_pass http://offline-node:9999;\n  }\n}",
+        initialNginx: "server {\n  server_name rank0tech.ac.th;\n  location / { proxy_pass http://main-web:3000; }\n}\n\nserver {\n  server_name library.rank0tech.ac.th;\n  location / { proxy_pass http://main-web:3000; }\n}\n\nserver {\n  server_name reg.rank0tech.ac.th;\n  location / { proxy_pass http://offline-node:9999; }\n}",
         diagnosis: {
           id: "diag-inc-2",
-          question: "สาเหตุที่ทำให้ /register ขึ้น 502 และ /library แสดงผลผิดคืออะไร",
+          question: "สาเหตุที่ทำให้ reg.rank0tech.ac.th ขึ้น 502 และ library.rank0tech.ac.th แสดงผลผิดคืออะไร",
           choices: [
             "DNS ชี้ไปเครื่องร้าง 203.0.113.99",
-            "location /register ชี้ไป offline-node:9999 (502) ส่วน /library ชี้ผิดไป main-web:3000",
+            "บล็อก reg.rank0tech.ac.th ชี้ไป offline-node:9999 (502) ส่วน library.rank0tech.ac.th ชี้ผิดไป main-web:3000",
             "บอทกำลังยิง Bot Flood 12 req/s เข้าคลัสเตอร์",
             "ไม่ได้เปิด Gzip Compression บนเซิร์ฟเวอร์"
           ],
           correctIndex: 1,
-          explanation: "เมื่อตรวจ error.log และแท็บ nginx.conf พบว่า /register ชี้ไปยังโหนดที่ปิด (502) และ /library ดันส่งต่อผิดบริการไป main-web:3000",
+          explanation: "เมื่อตรวจ error.log และแท็บ nginx.conf พบว่า server_name reg.rank0tech.ac.th ชี้ไปยังโหนดที่ปิด (502) และ library.rank0tech.ac.th ดันส่งต่อผิดบริการไป main-web:3000",
           singleAttempt: true,
           shuffleChoices: true
         },
         hints: [
-          "แนวคิด: ลองยิง `curl http://rank0tech.ac.th/register` หรืออ่าน `tail error.log` แล้วเปิดแท็บ nginx.conf เพื่อดู proxy_pass ของแต่ละเส้นทาง",
-          "จุดสังเกต: /library ต้องไปที่ `library-svc:4000` และ /register ต้องไปที่ `register-svc:5000` (อย่าลืมเครื่องหมาย ;)",
-          "เฉลย: แก้ในแท็บ nginx.conf ให้ทั้งสองเส้นทางชี้ถูกบริการ กด Reload Nginx หรือรัน `nginx -s reload` แล้วยืนยันสมมติฐาน"
+          "แนวคิด: ลองยิง `curl http://reg.rank0tech.ac.th` หรืออ่าน `tail error.log` แล้วเปิดแท็บ nginx.conf เพื่อดู proxy_pass ของแต่ละ server_name",
+          "จุดสังเกต: `library.rank0tech.ac.th` ต้องไปที่ `library-svc:4000` และ `reg.rank0tech.ac.th` ต้องไปที่ `register-svc:5000` (อย่าลืมเครื่องหมาย ;)",
+          "เฉลย: แก้ในแท็บ nginx.conf ให้ทั้งสองซับโดเมนชี้ถูกบริการ กด Reload Nginx หรือรัน `nginx -s reload` แล้วยืนยันสมมติฐาน"
         ],
         xpSolve: 80,
         xpDiag: 40
@@ -1472,9 +1472,9 @@
         code: "INC-04",
         difficulty: "med",
         diffLabel: "กลาง-ยาก",
-        title: "แจ้งเตือน HTTPS หมดอายุ + Payload โจมตี /api ทะลุถึงหลังบ้าน",
+        title: "แจ้งเตือน HTTPS หมดอายุ + Payload โจมตี api.rank0tech.ac.th ทะลุถึงหลังบ้าน",
         ticketTime: "13:05 น.",
-        ticketText: "เบราว์เซอร์แจ้งเตือนใบรับรอง HTTPS หมดอายุ พร้อมพบคำขอโจมตี /api (SQL Injection) ทะลุถึงหลังบ้านและ Cache MISS ทุกคำขอ",
+        ticketText: "เบราว์เซอร์แจ้งเตือนใบรับรอง HTTPS หมดอายุ พร้อมพบคำขอโจมตี api.rank0tech.ac.th (SQL Injection) ทะลุถึงหลังบ้านและ Cache MISS ทุกคำขอ",
         layout: "cluster",
         clues: [
           { id: "headers", label: "ตรวจ curl -I" },
@@ -1506,7 +1506,7 @@
             "ต่ออายุใบรับรอง TLS (ACME) ที่หน้าด่าน, เปิด WAF กรอง Layer 7 และเปิด Edge Caching"
           ],
           correctIndex: 3,
-          explanation: "SSL Termination และ ACME อยู่ที่ Proxy (แก้ด้วย ssl renew), WAF ช่วยกัน SQLi/XSS ที่ Layer 7 บน /api และ Caching ช่วยเปลี่ยน MISS เป็น HIT",
+          explanation: "SSL Termination และ ACME อยู่ที่ Proxy (แก้ด้วย ssl renew), WAF ช่วยกัน SQLi/XSS ที่ Layer 7 บน api.rank0tech.ac.th และ Caching ช่วยเปลี่ยน MISS เป็น HIT",
           singleAttempt: true,
           shuffleChoices: true
         },

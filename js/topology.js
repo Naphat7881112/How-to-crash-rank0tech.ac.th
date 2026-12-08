@@ -6,9 +6,10 @@
   var STATUS_COLORS = {
     ok: "#147a56",
     accent: "#141414",
+    dns: "#1d4e89",
     warn: "#d98a00",
     error: "#d62828",
-    idle: "#787166"
+    idle: "#9c9487"
   };
 
   function nodeTheme(status) {
@@ -23,6 +24,19 @@
         clickTag: "#e5a61c",
         barTrack: "#2f2d2a",
         bar: "#e5a61c"
+      };
+    }
+    if (status === "dns") {
+      return {
+        fill: "#ffffff",
+        stroke: "#141414",
+        accent: "#1d4e89",
+        dot: "#1d4e89",
+        label: "#141414",
+        sub: "#4a463f",
+        clickTag: "#1d4e89",
+        barTrack: "#dce6f4",
+        bar: "#1d4e89"
       };
     }
     if (status === "error") {
@@ -65,15 +79,15 @@
       };
     }
     return {
-      fill: "#e7e0d2",
-      stroke: "#6b655c",
-      accent: "#787166",
-      dot: "#787166",
-      label: "#3d3934",
-      sub: "#635d55",
+      fill: "#f4f1ea",
+      stroke: "#b5afa4",
+      accent: "#9c9487",
+      dot: "#9c9487",
+      label: "#5d5850",
+      sub: "#807a70",
       clickTag: "#1d4e89",
-      barTrack: "#d3ccbd",
-      bar: "#787166"
+      barTrack: "#e2dcd0",
+      bar: "#9c9487"
     };
   }
 
@@ -198,9 +212,10 @@
   function edgeColorForStatus(status) {
     if (status === "error") return "#d62828";
     if (status === "warn") return "#d98a00";
+    if (status === "dns") return "#1d4e89";
     if (status === "accent") return "#141414";
     if (status === "ok") return "#147a56";
-    return "#9c9487";
+    return "#bfb8aa";
   }
 
   function render(svgEl, model, options) {
@@ -238,11 +253,11 @@
       var clip = el("clipPath", { id: clipPrefix + id });
       clip.appendChild(
         el("rect", {
-          x: n.x - n.halfW + 6,
-          y: n.y - n.halfH + 4,
-          width: Math.max(20, n.w - 12),
-          height: Math.max(20, n.h - 8),
-          rx: 6
+          x: n.x - n.halfW + 1,
+          y: n.y - n.halfH + 1,
+          width: Math.max(20, n.w - 2),
+          height: Math.max(20, n.h - 2),
+          rx: 7
         })
       );
       defs.appendChild(clip);
@@ -259,7 +274,7 @@
           y: zb.y,
           width: zb.w,
           height: zb.h,
-          rx: 0,
+          rx: 10,
           fill: zb.protected ? "rgba(20, 122, 86, 0.08)" : "rgba(214, 40, 40, 0.08)",
           stroke: zb.protected ? "#147a56" : "#d62828",
           "stroke-width": 2,
@@ -314,9 +329,17 @@
           x2: x2.toFixed(1),
           y2: y2.toFixed(1),
           stroke: edgeColorForStatus(edge.status),
-          "stroke-width": edge.status === "error" || edge.status === "accent" ? "2.4" : "1.8",
+          "stroke-width":
+            edge.status === "idle"
+              ? "1.6"
+              : edge.status === "error" || edge.status === "accent" || edge.status === "ok" || edge.status === "dns"
+                ? "2.4"
+                : "1.9",
           "stroke-linecap": "round"
         });
+        if (edge.status === "idle") {
+          line.setAttribute("opacity", "0.48");
+        }
         if (edge.dashed) {
           line.setAttribute("stroke-dasharray", "5 4");
         }
@@ -331,6 +354,7 @@
             mx: (pA.x + pB.x) / 2 + nx,
             my: (pA.y + pB.y) / 2 + ny,
             label: edge.label,
+            stepNum: edge.stepNum,
             status: edge.status,
             slotIdx: slotIdx,
             totalInGroup: items.length,
@@ -356,6 +380,9 @@
         class: "topo-node" + (n.clickable ? " is-clickable" : ""),
         "data-node-id": n.id
       });
+      if (n.status === "idle") {
+        group.setAttribute("opacity", "0.62");
+      }
 
       if (n.clickable) {
         group.setAttribute("role", "button");
@@ -363,16 +390,16 @@
         group.setAttribute("aria-label", (n.label || n.id) + " (คลิกเพื่อสลับสถานะ)");
       }
 
-      // Hard offset shadow inside <g> wrapper so group's direct rect child remains the node rect
+      // Soft drop shadow inside <g> wrapper so group's direct rect child remains the node rect
       var shadowGroup = el("g", { class: "topo-node-shadow" });
       shadowGroup.appendChild(
         el("rect", {
-          x: (n.x - n.halfW + 3).toFixed(1),
+          x: (n.x - n.halfW + 2).toFixed(1),
           y: (n.y - n.halfH + 3).toFixed(1),
           width: n.w,
           height: n.h,
-          rx: 0,
-          fill: "#141414"
+          rx: 8,
+          fill: "rgba(20, 20, 20, 0.08)"
         })
       );
       group.appendChild(shadowGroup);
@@ -382,10 +409,10 @@
         y: (n.y - n.halfH).toFixed(1),
         width: n.w,
         height: n.h,
-        rx: 0,
+        rx: 8,
         fill: theme.fill,
         stroke: theme.stroke,
-        "stroke-width": n.status === "accent" || n.clickable ? "2.2" : "1.8",
+        "stroke-width": n.status === "accent" || n.clickable ? "2" : "1.5",
         "data-node-rect": n.id
       });
       group.appendChild(rect);
@@ -401,7 +428,7 @@
         el("rect", {
           x: leftX.toFixed(1),
           y: topY.toFixed(1),
-          width: 6,
+          width: 5,
           height: n.h,
           rx: 0,
           fill: theme.accent,
@@ -531,8 +558,10 @@
     var placedPills = [];
 
     edgeMeta.forEach(function (meta) {
-      var pillW = Math.max(46, estimateTextWidth(meta.label, 11) + 14);
-      var pillH = 18;
+      var hasStep = typeof meta.stepNum === "number" && meta.stepNum > 0;
+      var badgeExtra = hasStep ? 20 : 0;
+      var pillW = Math.max(46, estimateTextWidth(meta.label, 11) + 16 + badgeExtra);
+      var pillH = hasStep ? 22 : 19;
       var baseX = clamp(meta.mx + meta.dx, 6 + pillW / 2, 754 - pillW / 2);
       var baseY = meta.my;
 
@@ -593,9 +622,22 @@
           ? "#d62828"
           : meta.status === "warn"
             ? "#9c5c00"
-            : meta.status === "ok"
-              ? "#147a56"
-              : "#141414";
+            : meta.status === "dns"
+              ? "#1d4e89"
+              : meta.status === "ok"
+                ? "#147a56"
+                : "#141414";
+
+      var pillStroke =
+        meta.status === "error"
+          ? "#d62828"
+          : meta.status === "warn"
+            ? "#d98a00"
+            : meta.status === "dns"
+              ? "#1d4e89"
+              : meta.status === "ok"
+                ? "#147a56"
+                : "rgba(20, 20, 20, 0.35)";
 
       var pillGroup = el("g");
       pillGroup.appendChild(
@@ -604,17 +646,49 @@
           y: (chosenY - pillH / 2).toFixed(1),
           width: pillW,
           height: pillH,
-          rx: 0,
-          fill: "#f7f2e8",
-          stroke: "#141414",
-          "stroke-width": "1.5"
+          rx: 6,
+          fill: "#ffffff",
+          stroke: pillStroke,
+          "stroke-width": "1.25"
         })
       );
+      if (hasStep) {
+        var badgeCx = chosenX - pillW / 2 + 12;
+        var badgeFill =
+          meta.status === "ok"
+            ? "#147a56"
+            : meta.status === "warn"
+              ? "#d98a00"
+              : "#c82828";
+        pillGroup.appendChild(
+          el("circle", {
+            cx: badgeCx.toFixed(1),
+            cy: chosenY.toFixed(1),
+            r: "8",
+            fill: badgeFill
+          })
+        );
+        pillGroup.appendChild(
+          el(
+            "text",
+            {
+              x: badgeCx.toFixed(1),
+              y: (chosenY + 3.4).toFixed(1),
+              "text-anchor": "middle",
+              fill: "#ffffff",
+              "font-size": "10",
+              "font-family": "var(--font-mono, monospace)",
+              "font-weight": "800"
+            },
+            String(meta.stepNum)
+          )
+        );
+      }
       pillGroup.appendChild(
         el(
           "text",
           {
-            x: chosenX.toFixed(1),
+            x: (chosenX + (hasStep ? 9 : 0)).toFixed(1),
             y: (chosenY + 3.8).toFixed(1),
             "text-anchor": "middle",
             fill: textColor,
@@ -642,6 +716,7 @@
       var barEl = svgEl.querySelector('[data-node-bar="' + id + '"]');
       var labelEl = svgEl.querySelector('[data-node-label="' + id + '"]');
       var theme = patch.status ? nodeTheme(patch.status) : null;
+      var groupEl = rectEl && rectEl.parentNode;
 
       if (labelEl && typeof patch.label === "string") {
         labelEl.textContent = patch.label;
@@ -650,6 +725,9 @@
         subEl.textContent = patch.sub;
       }
       if (theme) {
+        if (groupEl && typeof groupEl.setAttribute === "function") {
+          groupEl.setAttribute("opacity", patch.status === "idle" ? "0.62" : "1");
+        }
         if (dotEl) dotEl.setAttribute("fill", theme.dot);
         if (accentEl) accentEl.setAttribute("fill", theme.accent);
         if (labelEl) labelEl.setAttribute("fill", theme.label);
