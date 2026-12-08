@@ -1,0 +1,6204 @@
+(function (global) {
+  "use strict";
+
+  var DATA = global.GAME_DATA;
+  var TOPO = global.TopologyRenderer;
+  var BROWSER = global.BrowserPreview;
+  var SOUND = global.SoundEngine || {
+    setEnabled: function () {},
+    isEnabled: function () { return false; },
+    playClick: function () {},
+    playPacket: function () {},
+    playCrash: function () {},
+    playBlock: function () {},
+    playObjective: function () {},
+    playBadge: function () {},
+    playQuizRight: function () {},
+    playQuizWrong: function () {},
+    playStageClear: function () {}
+  };
+
+  var STORAGE_KEY = "how_to_crash_uni_v31";
+  var ALLOWED_HOSTS = ["rank0tech.ac.th", "203.0.113.10"];
+  var CHECK_SVG =
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">' +
+    '<path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+    "</svg>";
+
+  var memoryFallback = false;
+  var simIntervalId = null;
+  var terminalHistory = [];
+  var historyCursor = -1;
+  var pendingQuizChoices = {};
+  var pendingTerminalDrafts = {};
+
+  function appendTerminalToken(currentValue, token, kind) {
+    var base = String(currentValue || "").replace(/\s+$/, "");
+    var tok = String(token || "");
+    if (!tok) return base;
+    if (kind === "semi" || tok === ";") {
+      return base ? base.replace(/\s+$/, "") + ";" : ";";
+    }
+    if (kind === "path" || tok.charAt(0) === "/") {
+      if (/(?:rank0tech\.ac\.th|203\.0\.113\.\d+)\/?$/i.test(base)) {
+        return base.replace(/\/$/, "") + tok;
+      }
+      return base ? base + " " + tok : tok;
+    }
+    return base ? base + " " + tok : tok;
+  }
+
+  function popLastTerminalToken(currentValue) {
+    var trimmed = String(currentValue || "").trim();
+    if (!trimmed) return "";
+    var hostPathMatch = /^(.*(?:https?:\/\/)?(?:rank0tech\.ac\.th|203\.0\.113\.\d+))(\/[^\s]+)$/i.exec(trimmed);
+    if (hostPathMatch) {
+      return hostPathMatch[1];
+    }
+    if (trimmed.length > 1 && trimmed.charAt(trimmed.length - 1) === ";") {
+      return trimmed.slice(0, -1).replace(/\s+$/, "");
+    }
+    var lastSpace = trimmed.lastIndexOf(" ");
+    return lastSpace === -1 ? "" : trimmed.slice(0, lastSpace);
+  }
+
+  var VALID_NGINX_UPSTREAMS = ["main-web:3000", "library-svc:4000", "register-svc:5000", "offline-node:9999"];
+  var DEFAULT_NGINX_CONF = [
+    "server {",
+    "  server_name rank0tech.ac.th;",
+    "",
+    "  location / {",
+    "    proxy_pass http://main-web:3000;",
+    "  }",
+    "",
+    "  location /library {",
+    "    proxy_pass http://library-svc:4000;",
+    "  }",
+    "",
+    "  location /register {",
+    "    proxy_pass http://offline-node:9999;",
+    "  }",
+    "}"
+  ].join("\n");
+
+  function extractNginxUpstream(rawText, locPath) {
+    var escapedPath = locPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    var blockRe = new RegExp("location\\s+" + escapedPath + "\\s*\\{([^}]*)\\}", "i");
+    var match = blockRe.exec(rawText);
+    if (!match) {
+      return { error: "ไม่พบบล็อก location " + locPath + " { ... }" };
+    }
+    var inner = match[1];
+    var semiCheck = /proxy_pass\s+([^;\n}]+)/i.exec(inner);
+    if (!semiCheck) {
+      return { error: "ไม่พบคำสั่ง proxy_pass ใน location " + locPath };
+    }
+    var withSemi = /proxy_pass\s+([^;\n}]+)\s*;/i.exec(inner);
+    if (!withSemi) {
+      return { error: "ลืมใส่เครื่องหมาย ; ปิดท้ายคำสั่ง proxy_pass ใน location " + locPath };
+    }
+    var target = withSemi[1].trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "").toLowerCase();
+    if (VALID_NGINX_UPSTREAMS.indexOf(target) === -1) {
+      return {
+        error:
+          "ไม่รู้จักปลายทาง '" +
+          target +
+          "' ใน location " +
+          locPath +
+          " (ระบุ main-web:3000, library-svc:4000, register-svc:5000 หรือ offline-node:9999)"
+      };
+    }
+    return { upstream: target };
+  }
+
+  function parseNginxConfig(rawText) {
+    var text = String(rawText || "");
+    var rootRes = extractNginxUpstream(text, "/");
+    if (rootRes.error) return rootRes;
+    if (rootRes.upstream !== "main-web:3000") {
+      return { error: "location / ต้องชี้ไป main-web:3000 ตามเดิม" };
+    }
+    var libRes = extractNginxUpstream(text, "/library");
+    if (libRes.error) return libRes;
+    var regRes = extractNginxUpstream(text, "/register");
+    if (regRes.error) return regRes;
+    return {
+      library: libRes.upstream,
+      register: regRes.upstream
+    };
+  }
+
+  function parseXffDirective(rawLine) {
+    var trimmed = String(rawLine || "").trim();
+    if (!trimmed) {
+      return { empty: true };
+    }
+    if (/^proxy_set_header\s+x-forwarded-for\s+(\$proxy_add_x_forwarded_for|\$remote_addr)\s*;$/i.test(trimmed)) {
+      return { valid: true };
+    }
+    if (/^proxy_set_header\s+x-forwarded-for\s+(\$proxy_add_x_forwarded_for|\$remote_addr)\s*$/i.test(trimmed)) {
+      return { error: "ลืมใส่เครื่องหมาย ; ปิดท้ายคำสั่ง Nginx" };
+    }
+    return {
+      error: "คำสั่งยังไม่ตรงรูปแบบ ลองใช้: proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;"
+    };
+  }
+
+  function parseIncidentNginxConfig(rawText) {
+    var text = String(rawText || "");
+    var out = { xffEnabled: false, hasGzip: false, gzipEnabled: false };
+    if (/location\s+\/library\s*\{/i.test(text) && /location\s+\/register\s*\{/i.test(text)) {
+      var routeRes = parseNginxConfig(text);
+      if (routeRes.error) return routeRes;
+      out.routes = { library: routeRes.library, register: routeRes.register };
+    }
+    if (/proxy_set_header\s+x-forwarded-for\b/i.test(text)) {
+      if (/proxy_set_header\s+x-forwarded-for\s+(\$proxy_add_x_forwarded_for|\$remote_addr)\s*;/i.test(text)) {
+        out.xffEnabled = true;
+      } else if (/proxy_set_header\s+x-forwarded-for\s+(\$proxy_add_x_forwarded_for|\$remote_addr)\b/i.test(text)) {
+        return { error: "ลืมใส่เครื่องหมาย ; ปิดท้ายคำสั่ง proxy_set_header X-Forwarded-For" };
+      } else {
+        return { error: "รูปแบบ X-Forwarded-For ไม่ถูกต้อง ลองใช้ $proxy_add_x_forwarded_for;" };
+      }
+    }
+    if (/\bgzip\b/i.test(text)) {
+      out.hasGzip = true;
+      if (/\bgzip\s+on\s*;/i.test(text)) {
+        out.gzipEnabled = true;
+      } else if (/\bgzip\s+off\s*;/i.test(text)) {
+        out.gzipEnabled = false;
+      } else if (/\bgzip\s+(on|off)\b/i.test(text)) {
+        return { error: "ลืมใส่เครื่องหมาย ; ปิดท้ายคำสั่ง gzip" };
+      } else {
+        return { error: "ระบุค่า gzip เป็น on; หรือ off;" };
+      }
+    }
+    return out;
+  }
+
+  function createInitialIncidentState(incDef) {
+    var init = (incDef && incDef.initialState) || {};
+    var cloned = Object.assign({}, init);
+    if (init.webNodes) cloned.webNodes = init.webNodes.slice();
+    if (init.routes) cloned.routes = Object.assign({}, init.routes);
+    cloned.configText = (incDef && incDef.initialNginx) || DEFAULT_NGINX_CONF;
+    cloned.terminalLogs = [
+      {
+        text: "SRE console ready (" + (incDef ? incDef.code : "INC") + "). พิมพ์หรือประกอบคำสั่งเพื่อสืบหาสาเหตุ (พิมพ์ help เพื่อดูคำสั่ง)",
+        kind: "info"
+      }
+    ];
+    cloned.discovered = {};
+    cloned.verifyMsg = "";
+    cloned.verifyOk = false;
+    cloned.lastConfigMsg = "";
+    cloned.lastConfigErr = false;
+    return cloned;
+  }
+
+  function createInitialIncidentStates() {
+    var map = {};
+    (DATA.incidents || []).forEach(function (inc) {
+      map[inc.id] = createInitialIncidentState(inc);
+    });
+    return map;
+  }
+
+  function createInitialIncidentProgress() {
+    var prog = {};
+    (DATA.incidents || []).forEach(function (inc) {
+      prog[inc.id] = {
+        status: "open",
+        diagnosisAnswer: undefined,
+        hintCount: 0,
+        failCount: 0
+      };
+    });
+    return prog;
+  }
+
+  function stageDataKey(stageId) {
+    return "s" + String(stageId || "").replace("stage-", "");
+  }
+
+  function createInitialStageDataFor(key) {
+    if (key === "s1") {
+      return {
+        dnsIp: "203.0.113.10",
+        terminalLogs: [
+          { text: "rank0tech-lab terminal ready. พิมพ์คำสั่งด้านล่าง (พิมพ์ help เพื่อดูคำสั่งที่ใช้ได้)", kind: "info" }
+        ]
+      };
+    }
+    if (key === "s2") {
+      return {
+        mainWebOnline: true,
+        terminalLogs: [
+          { text: "พอร์ตเปิดรับ: main-web :3000 | offline-node :9999 (ปิด)", kind: "info" }
+        ]
+      };
+    }
+    if (key === "s3") {
+      return {
+        clientSlot: "none",
+        serverSlot: "none",
+        directAttackExposed: false,
+        matchingAnswers: {},
+        matchingChecked: false
+      };
+    }
+    if (key === "s4") {
+      return {
+        draftRoutes: { library: "library-svc:4000", register: "offline-node:9999" },
+        appliedRoutes: { library: "library-svc:4000", register: "offline-node:9999" },
+        configText: DEFAULT_NGINX_CONF,
+        rateLimitEnabled: false,
+        xffEnabled: false,
+        xffDraft: "",
+        xffError: "",
+        lastTestedSelfBan: false,
+        lastReloadMsg: "",
+        lastReloadError: false
+      };
+    }
+    if (key === "s5") {
+      return {
+        lbMode: "single",
+        healthCheck: false,
+        cacheEnabled: false,
+        rateLimitEnabled: false,
+        botFlood: false,
+        sslVerified: false,
+        webNodes: [true, true, true],
+        lbHoldMs: 0,
+        hcHoldMs: 0,
+        defenseHoldMs: 0
+      };
+    }
+    return {
+      proxy1Online: true,
+      failoverEnabled: false,
+      testedFailoverKill: false,
+      webNodes: [true, true, true],
+      terminalLogs: [],
+      postMortemOrder: ["pm-4", "pm-2", "pm-1", "pm-3"],
+      postMortemSolved: false,
+      postMortemMsg: ""
+    };
+  }
+
+  function createInitialStageProgress() {
+    var prog = {};
+    DATA.stages.forEach(function (st) {
+      prog[st.id] = {
+        status: st.id === "stage-1" ? "in_progress" : "not_started",
+        objectives: {},
+        quizAnswers: {},
+        hintIndex: {},
+        failCount: 0
+      };
+    });
+    return prog;
+  }
+
+  function createInitialState() {
+    return {
+      schemaVersion: DATA.schemaVersion,
+      view: "landing",
+      disclaimerAccepted: false,
+      preTestStatus: "pending",
+      summaryStep: "posttest",
+      capstoneStatus: "pending",
+      soundEnabled: true,
+      xp: 0,
+      awardedXpKeys: {},
+      lastRankIndex: 0,
+      currentStageIndex: 0,
+      activeSubPage: 0,
+      browserPath: "/",
+      monitorTab: "browser",
+      unlockedCrashes: [],
+      campusFeed: [
+        {
+          author: "Admin (ศูนย์คอมพิวเตอร์)",
+          text: "เปิดระบบห้องปฏิบัติการจำลอง rank0tech.ac.th เรียบร้อย เริ่มด่านที่ 1 ได้เลย",
+          level: "ok",
+          ts: "08:00"
+        }
+      ],
+      preTestAnswers: {},
+      postTestAnswers: {},
+      capstoneAnswers: {},
+      capstoneMotto: "",
+      surveyRatings: {},
+      quizChoiceOrder: {},
+      activeIncidentId: null,
+      activeIncidentTab: "terminal",
+      incidentProgress: createInitialIncidentProgress(),
+      incidentStates: createInitialIncidentStates(),
+      stageProgress: createInitialStageProgress(),
+      stageData: {
+        s1: createInitialStageDataFor("s1"),
+        s2: createInitialStageDataFor("s2"),
+        s3: createInitialStageDataFor("s3"),
+        s4: createInitialStageDataFor("s4"),
+        s5: createInitialStageDataFor("s5"),
+        s6: createInitialStageDataFor("s6")
+      },
+      sandbox: {
+        dnsIp: "203.0.113.10",
+        proxy1Online: true,
+        proxy2Online: true,
+        failoverEnabled: true,
+        nginxBroken: false,
+        lbMode: "round_robin",
+        healthCheck: true,
+        cacheEnabled: true,
+        rateLimitEnabled: true,
+        xffEnabled: true,
+        botFlood: false,
+        trafficRps: 5,
+        webNodes: [true, true, true]
+      }
+    };
+  }
+
+  function applyIncidentNginxConfig(incId) {
+    var incDef = (DATA.incidents || []).filter(function (c) {
+      return c.id === incId;
+    })[0];
+    var inc = state.incidentStates && state.incidentStates[incId];
+    if (!incDef || !inc) return { ok: false, error: "ไม่พบข้อมูลเคส" };
+
+    var parsed = parseIncidentNginxConfig(inc.configText);
+    if (parsed.error) {
+      inc.lastConfigErr = true;
+      inc.lastConfigMsg = parsed.error;
+      if (state.incidentProgress[incId]) {
+        state.incidentProgress[incId].failCount = (state.incidentProgress[incId].failCount || 0) + 1;
+      }
+      SOUND.playQuizWrong();
+      saveState();
+      return { ok: false, error: parsed.error };
+    }
+
+    inc.lastConfigErr = false;
+    if (parsed.routes) {
+      inc.routes = parsed.routes;
+    }
+    if (incDef.id !== "inc-2") {
+      inc.xffEnabled = !!parsed.xffEnabled;
+    }
+    if (parsed.hasGzip) {
+      inc.gzipEnabled = !!parsed.gzipEnabled;
+    }
+    inc.lastConfigMsg = "Reload Nginx สำเร็จ: นำค่าคอนฟิกใหม่ไปใช้งานแล้ว";
+    SOUND.playShieldFx ? SOUND.playBlock() : SOUND.playObjective();
+    saveState();
+    return { ok: true, msg: inc.lastConfigMsg };
+  }
+
+  function verifyIncidentRecovery(incDef, incState) {
+    if (!incDef || !incState) return { ok: false, missing: ["ไม่พบข้อมูลคดี"] };
+    var missing = [];
+    if (incDef.id === "inc-1") {
+      if (incState.dnsIp !== "203.0.113.10") missing.push("แก้ DNS A-Record กลับเป็น 203.0.113.10");
+    } else if (incDef.id === "inc-2") {
+      var r2 = incState.routes || {};
+      if (r2.library !== "library-svc:4000") missing.push("แก้ location /library ให้ชี้ library-svc:4000");
+      if (r2.register !== "register-svc:5000") missing.push("แก้ location /register ให้ชี้ register-svc:5000");
+    } else if (incDef.id === "inc-3") {
+      if (!incState.rateLimitEnabled) missing.push("คงการเปิด Rate Limiting เพื่อป้องกันบอท");
+      if (!incState.xffEnabled) missing.push("เพิ่ม X-Forwarded-For ใน nginx.conf เพื่อปลดแบน 429");
+      if (!incState.gzipEnabled) missing.push("เปิด gzip on; ใน nginx.conf เพื่อบีบอัดข้อมูล");
+    } else if (incDef.id === "inc-4") {
+      if (incState.tlsExpired) missing.push("ต่ออายุใบรับรอง TLS ด้วยคำสั่ง ssl renew หรือปุ่มในแผงระบบ");
+      if (!incState.wafEnabled) missing.push("เปิด WAF (Layer 7) เพื่อกันคำขอโจมตี /api");
+      if (!incState.cacheEnabled) missing.push("เปิด Edge Caching เพื่อลด Cache MISS");
+    } else if (incDef.id === "inc-5") {
+      var upNodes = (incState.webNodes || []).filter(Boolean).length;
+      if (!incState.failoverEnabled) missing.push("เปิด Proxy-2 + Keepalived VIP Failover เพื่อกำจัด SPOF");
+      if (!incState.healthCheck) missing.push("เปิด Health Check เพื่อตัดโหนดที่ดับออกจากวงหมุน");
+      if (!incState.cacheEnabled) missing.push("เปิด Edge Caching");
+      if (!incState.rateLimitEnabled) missing.push("เปิด Rate Limiting ต้าน Bot Flood 12 req/s");
+      if (upNodes < 2) missing.push("เปิดโหนดหลังบ้านไว้อย่างน้อย 2 เครื่อง");
+    }
+    return { ok: missing.length === 0, missing: missing };
+  }
+
+  function loadState() {
+    var fallback = createInitialState();
+    try {
+      var raw = global.localStorage.getItem(STORAGE_KEY);
+      if (!raw) return fallback;
+      var parsed = JSON.parse(raw);
+      if (!parsed || parsed.schemaVersion !== DATA.schemaVersion || !parsed.stageProgress) {
+        return fallback;
+      }
+      var merged = Object.assign({}, fallback, parsed);
+      merged.stageData = Object.assign({}, fallback.stageData);
+      var parsedSd = parsed.stageData || {};
+      ["s1", "s2", "s3", "s4", "s5", "s6"].forEach(function (k) {
+        merged.stageData[k] = Object.assign(createInitialStageDataFor(k), parsedSd[k] || {});
+      });
+      if (merged.stageData.s4.xffEnabled && !merged.stageData.s4.xffDraft) {
+        merged.stageData.s4.xffDraft = "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;";
+      }
+
+      var baseIncProg = createInitialIncidentProgress();
+      merged.incidentProgress = Object.assign({}, baseIncProg, parsed.incidentProgress || {});
+      var baseIncStates = createInitialIncidentStates();
+      var parsedIncStates = parsed.incidentStates || {};
+      merged.incidentStates = {};
+      (DATA.incidents || []).forEach(function (inc) {
+        var defState = baseIncStates[inc.id];
+        var savedInc = parsedIncStates[inc.id] || {};
+        var mergedInc = Object.assign({}, defState, savedInc);
+        if (savedInc.webNodes) mergedInc.webNodes = savedInc.webNodes.slice();
+        if (savedInc.routes) mergedInc.routes = Object.assign({}, defState.routes, savedInc.routes);
+        if (!Array.isArray(mergedInc.terminalLogs)) mergedInc.terminalLogs = defState.terminalLogs.slice();
+        mergedInc.discovered = Object.assign({}, defState.discovered, savedInc.discovered || {});
+        merged.incidentStates[inc.id] = mergedInc;
+      });
+      merged.sandbox = Object.assign({}, fallback.sandbox, parsed.sandbox || {});
+
+      if (!parsed.preTestStatus) {
+        var preDone = DATA.preTest.every(function (q) {
+          return typeof (merged.preTestAnswers || {})[q.id] === "number";
+        });
+        var preAny = Object.keys(merged.preTestAnswers || {}).length > 0;
+        var anyProg =
+          (merged.unlockedCrashes || []).length > 0 ||
+          (merged.currentStageIndex || 0) > 0 ||
+          DATA.stages.some(function (st) {
+            var p = merged.stageProgress && merged.stageProgress[st.id];
+            if (!p) return false;
+            if (p.status === "done" || p.status === "skipped") return true;
+            return Object.keys(p.objectives || {}).some(function (k) {
+              return !!p.objectives[k];
+            });
+          });
+        merged.preTestStatus = preDone ? "done" : preAny ? "active" : anyProg ? "skipped" : "pending";
+      }
+
+      if (!parsed.capstoneStatus) {
+        var capDone = DATA.capstone.every(function (c) {
+          return typeof (merged.capstoneAnswers || {})[c.id] === "number";
+        });
+        merged.capstoneStatus = capDone ? "done" : "pending";
+      }
+
+      if (!parsed.summaryStep) {
+        var postDone = DATA.postTest.every(function (q) {
+          return typeof (merged.postTestAnswers || {})[q.id] === "number";
+        });
+        merged.summaryStep = !postDone
+          ? "posttest"
+          : merged.capstoneStatus === "pending"
+            ? "capstone-prompt"
+            : "report";
+      }
+
+      return merged;
+    } catch (e) {
+      memoryFallback = true;
+      return fallback;
+    }
+  }
+
+  var state = loadState();
+
+  function saveState() {
+    try {
+      global.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (e) {
+      memoryFallback = true;
+    }
+    var warnEl = document.getElementById("storage-warning");
+    if (warnEl) {
+      warnEl.hidden = !memoryFallback;
+    }
+  }
+
+  function byId(id) {
+    return document.getElementById(id);
+  }
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function hostOf(token) {
+    return String(token || "")
+      .replace(/^https?:\/\//i, "")
+      .split(/[/?#:]/)[0]
+      .toLowerCase();
+  }
+
+  function pathOfUrl(token) {
+    var noProto = String(token || "").replace(/^https?:\/\//i, "");
+    var slashIdx = noProto.indexOf("/");
+    if (slashIdx === -1) return "/";
+    var rawPath = noProto.slice(slashIdx).split(/[?#]/)[0];
+    return rawPath || "/";
+  }
+
+  // Strict Progression & Gating Functions
+  function objectivesDone(stage) {
+    var prog = state.stageProgress[stage.id];
+    var done = (prog && prog.objectives) || {};
+    return stage.objectives.every(function (o) {
+      return !!done[o.id];
+    });
+  }
+
+  function countObjectivesDone(stage) {
+    var prog = state.stageProgress[stage.id];
+    var done = (prog && prog.objectives) || {};
+    var count = 0;
+    stage.objectives.forEach(function (o) {
+      if (done[o.id]) count += 1;
+    });
+    return count;
+  }
+
+  function isStageDoneOrSkipped(stageId) {
+    var prog = state.stageProgress[stageId];
+    return !!prog && (prog.status === "done" || prog.status === "skipped");
+  }
+
+  function canEnterQuiz(stage) {
+    var prog = state.stageProgress[stage.id];
+    if (!prog) return false;
+    return prog.status === "skipped" || objectivesDone(stage);
+  }
+
+  function canOpenStage(idx) {
+    for (var i = 0; i < idx; i++) {
+      if (!isStageDoneOrSkipped(DATA.stages[i].id)) return false;
+    }
+    return true;
+  }
+
+  function allStagesDoneOrSkipped() {
+    return DATA.stages.every(function (st) {
+      return isStageDoneOrSkipped(st.id);
+    });
+  }
+
+  function scrollToTop() {
+    if (typeof global.scrollTo === "function") {
+      global.scrollTo(0, 0);
+    }
+  }
+
+  function getSubPageObjectives(stage, subId) {
+    return (stage.objectives || []).filter(function (o) {
+      return o.subPageId === subId;
+    });
+  }
+
+  function subPageObjectivesDone(stage, sub) {
+    if (!sub) return true;
+    var objs = getSubPageObjectives(stage, sub.id);
+    if (objs.length === 0) return true;
+    var prog = state.stageProgress[stage.id];
+    var done = (prog && prog.objectives) || {};
+    return objs.every(function (o) {
+      return !!done[o.id];
+    });
+  }
+
+  function canEnterSubPage(stage, targetIdx) {
+    if (!stage || !stage.subPages || targetIdx < 0 || targetIdx >= stage.subPages.length) return false;
+    var sp = stage.subPages[targetIdx];
+    if (sp.kind === "quiz" && !canEnterQuiz(stage)) return false;
+    var prog = state.stageProgress[stage.id];
+    if (prog && (prog.status === "skipped" || prog.status === "done")) return true;
+    for (var i = 0; i < targetIdx; i++) {
+      if (!subPageObjectivesDone(stage, stage.subPages[i])) return false;
+    }
+    return true;
+  }
+
+  function clampActiveSubPage(stage) {
+    if (!stage || !stage.subPages || stage.subPages.length === 0) {
+      state.activeSubPage = 0;
+      return;
+    }
+    if (state.activeSubPage >= stage.subPages.length || state.activeSubPage < 0) {
+      state.activeSubPage = 0;
+    }
+    if (canEnterSubPage(stage, state.activeSubPage)) return;
+    var best = 0;
+    for (var i = stage.subPages.length - 1; i >= 0; i--) {
+      if (canEnterSubPage(stage, i)) {
+        best = i;
+        break;
+      }
+    }
+    state.activeSubPage = best;
+    saveState();
+  }
+
+  function resetStageState(stageId) {
+    var key = stageDataKey(stageId);
+    if (!key) return;
+    state.stageData[key] = createInitialStageDataFor(key);
+    var stage = DATA.stages.filter(function (st) {
+      return st.id === stageId;
+    })[0];
+    if (stageId === "stage-5") {
+      var done5 = (state.stageProgress["stage-5"] && state.stageProgress["stage-5"].objectives) || {};
+      if (done5["obj-5-lb"]) state.stageData.s5.lbHoldMs = 8000;
+      if (done5["obj-5-hc"]) state.stageData.s5.hcHoldMs = 6000;
+      if (done5["obj-5-defense"]) state.stageData.s5.defenseHoldMs = 3000;
+    }
+    if (stage && stage.quiz && Array.isArray(stage.quiz.questions)) {
+      stage.quiz.questions.forEach(function (q) {
+        delete pendingQuizChoices[q.id];
+      });
+    }
+    delete pendingTerminalDrafts[stageId];
+    state.browserPath = "/";
+    pushFeed("Lab Reset", "รีเซ็ตสถานะอุปกรณ์และการตั้งค่าของด่าน " + (stage ? stage.order : "") + " แล้ว", "accent");
+    saveState();
+  }
+
+  function resetIncidentState(incId) {
+    var incDef = (DATA.incidents || []).filter(function (c) {
+      return c.id === incId;
+    })[0];
+    if (!incDef) return;
+    state.incidentStates[incId] = createInitialIncidentState(incDef);
+    delete pendingTerminalDrafts[incId];
+    state.browserPath = "/";
+    saveState();
+  }
+
+  function allStageQuizAnswered(stage) {
+    var prog = state.stageProgress[stage.id];
+    var answers = (prog && prog.quizAnswers) || {};
+    return stage.quiz.questions.every(function (q) {
+      return typeof answers[q.id] === "number";
+    });
+  }
+
+  function getRankInfo(xpVal) {
+    var ranks = (DATA.progression && DATA.progression.ranks) || [{ minXp: 0, title: "Script Kiddie" }];
+    var idx = 0;
+    for (var i = 0; i < ranks.length; i++) {
+      if (xpVal >= ranks[i].minXp) idx = i;
+    }
+    var curr = ranks[idx];
+    var next = ranks[idx + 1] || null;
+    var pct = 100;
+    if (next && next.minXp > curr.minXp) {
+      pct = Math.max(0, Math.min(100, Math.round(((xpVal - curr.minXp) / (next.minXp - curr.minXp)) * 100)));
+    }
+    return {
+      index: idx,
+      title: curr.title,
+      xp: xpVal,
+      nextMinXp: next ? next.minXp : curr.minXp,
+      isMax: !next,
+      pct: pct
+    };
+  }
+
+  function renderXpHud() {
+    var info = getRankInfo(state.xp || 0);
+    var rankEl = byId("hud-rank-label");
+    var valEl = byId("hud-xp-value");
+    var fillEl = byId("hud-xp-fill");
+    if (rankEl) rankEl.textContent = info.title;
+    if (valEl) valEl.textContent = info.xp + " XP";
+    if (fillEl) fillEl.style.width = info.pct + "%";
+  }
+
+  function renderSoundToggle() {
+    var btn = byId("btn-sound");
+    var lbl = byId("sound-btn-label");
+    var on = state.soundEnabled !== false;
+    SOUND.setEnabled(on);
+    if (btn) btn.setAttribute("aria-pressed", String(on));
+    if (lbl) lbl.textContent = on ? "เสียง: เปิด" : "เสียง: ปิด";
+  }
+
+  function showToast(title, detail, tone) {
+    var wrap = byId("toast-container");
+    if (!wrap) return;
+    while (wrap.children.length >= 3) {
+      wrap.removeChild(wrap.firstChild);
+    }
+    var card = document.createElement("div");
+    card.className = "toast-card" + (tone ? " is-" + tone : "");
+    card.innerHTML =
+      '<div class="toast-title">' +
+      escapeHtml(title) +
+      "</div>" +
+      (detail ? '<div class="toast-detail">' + escapeHtml(detail) + "</div>" : "");
+    wrap.appendChild(card);
+    global.setTimeout(function () {
+      if (card.parentNode) card.parentNode.removeChild(card);
+    }, 3600);
+  }
+
+  function getActiveSvgTargets(modeOverride) {
+    var mode = modeOverride === true ? "sandbox" : modeOverride === false ? "stage" : state.view;
+    if (mode === "sandbox") {
+      return {
+        frameId: "sandbox-svg-frame",
+        svgId: "sandbox-topology-svg",
+        floatId: "sandbox-fx-float-layer"
+      };
+    }
+    if (mode === "incidents") {
+      return {
+        frameId: "inc-svg-frame",
+        svgId: "incident-topology-svg",
+        floatId: "inc-fx-float-layer"
+      };
+    }
+    return {
+      frameId: "stage-svg-frame",
+      svgId: "topology-svg",
+      floatId: "fx-float-layer"
+    };
+  }
+
+  function spawnFloatFx(text, tone, modeOverride) {
+    var targets = getActiveSvgTargets(modeOverride);
+    var host = byId(targets.floatId);
+    if (!host) return;
+    while (host.children.length >= 4) {
+      host.removeChild(host.firstChild);
+    }
+    var chip = document.createElement("div");
+    chip.className = "fx-float-chip" + (tone ? " is-" + tone : "");
+    chip.textContent = text;
+    host.appendChild(chip);
+    global.setTimeout(function () {
+      if (chip.parentNode) chip.parentNode.removeChild(chip);
+    }, 1150);
+  }
+
+  function triggerImpactFx(label, nodeId) {
+    SOUND.playCrash();
+    var targets = getActiveSvgTargets();
+    var frame = byId(targets.frameId);
+    var svgEl = byId(targets.svgId);
+    if (frame && frame.classList) {
+      frame.classList.remove("is-shaking");
+      frame.classList.add("is-shaking");
+      global.setTimeout(function () {
+        if (frame.classList) frame.classList.remove("is-shaking");
+      }, 360);
+    }
+    if (nodeId) TOPO.triggerNodeRipple(svgEl, nodeId, "error");
+    if (label) spawnFloatFx(label, "err");
+  }
+
+  function triggerShieldFx(nodeId, label) {
+    SOUND.playBlock();
+    var targets = getActiveSvgTargets();
+    var frame = byId(targets.frameId);
+    var svgEl = byId(targets.svgId);
+    if (frame && frame.classList) {
+      frame.classList.remove("is-shield-pop");
+      frame.classList.add("is-shield-pop");
+      global.setTimeout(function () {
+        if (frame.classList) frame.classList.remove("is-shield-pop");
+      }, 420);
+    }
+    if (nodeId) TOPO.triggerNodeRipple(svgEl, nodeId, "ok");
+    if (label) spawnFloatFx(label, "ok");
+  }
+
+  function awardXp(key, amount, floatLabel, tone) {
+    if (!key || !amount) return false;
+    state.awardedXpKeys = state.awardedXpKeys || {};
+    if (state.awardedXpKeys[key]) return false;
+    state.awardedXpKeys[key] = true;
+    state.xp = (state.xp || 0) + amount;
+
+    var info = getRankInfo(state.xp);
+    if (info.index > (state.lastRankIndex || 0)) {
+      state.lastRankIndex = info.index;
+      SOUND.playBadge();
+      showToast("เลื่อนระดับยศใหม่", "คุณได้เลื่อนยศเป็น " + info.title, "ok");
+    }
+
+    renderXpHud();
+    spawnFloatFx(floatLabel || "+" + amount + " XP", tone || "accent");
+    saveState();
+    return true;
+  }
+
+  function markObjective(stageId, objId) {
+    var prog = state.stageProgress[stageId];
+    if (!prog) return false;
+    if (prog.objectives[objId]) return false;
+    prog.objectives[objId] = true;
+    if (prog.status === "not_started") prog.status = "in_progress";
+    var xpAmt = (DATA.progression && DATA.progression.xpRewards && DATA.progression.xpRewards.objective) || 30;
+    SOUND.playObjective();
+    awardXp("obj:" + objId, xpAmt, "+" + xpAmt + " XP · ภารกิจสำเร็จ", "ok");
+    saveState();
+    return true;
+  }
+
+  function incrementFail(stageId) {
+    var prog = state.stageProgress[stageId];
+    if (!prog) return;
+    prog.failCount = (prog.failCount || 0) + 1;
+    saveState();
+  }
+
+  function timeLabel() {
+    var d = new Date();
+    var hh = String(d.getHours()).padStart(2, "0");
+    var mm = String(d.getMinutes()).padStart(2, "0");
+    var ss = String(d.getSeconds()).padStart(2, "0");
+    return hh + ":" + mm + ":" + ss;
+  }
+
+  function pushFeed(author, text, level) {
+    var list = state.campusFeed || [];
+    if (list.length > 0 && list[0].text === text && list[0].author === author) {
+      return;
+    }
+    list.unshift({
+      author: author,
+      text: text,
+      level: level || "info",
+      ts: timeLabel()
+    });
+    if (list.length > 18) list.length = 18;
+    state.campusFeed = list;
+  }
+
+  function unlockCrash(crashId, customFeedMsg) {
+    if (!crashId) return false;
+    var isNew = state.unlockedCrashes.indexOf(crashId) === -1;
+    if (isNew) {
+      state.unlockedCrashes.push(crashId);
+      var item = DATA.crashCatalog.filter(function (c) {
+        return c.id === crashId;
+      })[0];
+      pushFeed(
+        "Crash Logbook (" + state.unlockedCrashes.length + "/8)",
+        customFeedMsg || (item ? "บันทึกอาการใหม่: " + item.title : crashId),
+        "err"
+      );
+      var crashXp = (DATA.progression && DATA.progression.xpRewards && DATA.progression.xpRewards.crashUnlock) || 45;
+      SOUND.playBadge();
+      triggerImpactFx("+" + crashXp + " XP · บันทึกเว็บล่ม", null);
+      awardXp("crash:" + crashId, crashXp, "+" + crashXp + " XP · บันทึกเว็บล่ม", "err");
+      showToast("บันทึกเว็บล่มใหม่", item ? item.code + ": " + item.title : crashId, "err");
+      saveState();
+      updateTopbarLogbookCount();
+    }
+    return isNew;
+  }
+
+  function updateTopbarLogbookCount() {
+    var el = byId("logbook-count");
+    if (el) {
+      el.textContent = state.unlockedCrashes.length + "/" + DATA.crashCatalog.length;
+    }
+    var telCrashes = byId("telemetry-crashes");
+    if (telCrashes) {
+      telCrashes.textContent = state.unlockedCrashes.length + "/" + DATA.crashCatalog.length;
+    }
+  }
+
+  function getShuffledOrder(qId, length) {
+    var existing = state.quizChoiceOrder[qId];
+    if (Array.isArray(existing) && existing.length === length) {
+      return existing;
+    }
+    var arr = [];
+    for (var i = 0; i < length; i++) arr.push(i);
+    for (var j = arr.length - 1; j > 0; j--) {
+      var k = Math.floor(Math.random() * (j + 1));
+      var tmp = arr[j];
+      arr[j] = arr[k];
+      arr[k] = tmp;
+    }
+    state.quizChoiceOrder[qId] = arr;
+    saveState();
+    return arr;
+  }
+
+  // Topology Model Builder per Stage & Sandbox
+  function buildTopologyModelForCurrent() {
+    if (state.view === "sandbox") {
+      return buildSandboxTopologyModel();
+    }
+    if (state.view === "incidents") {
+      return buildIncidentTopologyModel();
+    }
+    var stage = DATA.stages[state.currentStageIndex] || DATA.stages[0];
+    var sd = state.stageData;
+
+    if (stage.id === "stage-1") {
+      var dnsOk = sd.s1.dnsIp === "203.0.113.10";
+      return {
+        idPrefix: "s1",
+        nodes: [
+          { id: "client", x: 108, y: 180, label: "ผู้ใช้", sub: "198.51.100.42", status: "ok" },
+          {
+            id: "dns",
+            x: 375,
+            y: 95,
+            label: "DNS Server",
+            sub: dnsOk ? "-> 203.0.113.10" : "-> 203.0.113.99 (ผิด)",
+            status: dnsOk ? "ok" : "error"
+          },
+          {
+            id: "proxy-1",
+            x: 642,
+            y: 120,
+            label: "Proxy-1 (VIP)",
+            sub: "203.0.113.10",
+            status: dnsOk ? "accent" : "idle"
+          },
+          {
+            id: "broken-ip",
+            x: 642,
+            y: 255,
+            label: "เครื่องร้าง",
+            sub: "203.0.113.99 (ปิด)",
+            status: dnsOk ? "idle" : "error"
+          }
+        ],
+        edges: [
+          { from: "client", to: "dns", label: "DNS Query", status: "accent" },
+          {
+            from: "client",
+            to: dnsOk ? "proxy-1" : "broken-ip",
+            label: dnsOk ? "HTTP -> .10" : "Timeout -> .99",
+            status: dnsOk ? "ok" : "error",
+            dashed: !dnsOk
+          }
+        ]
+      };
+    }
+
+    if (stage.id === "stage-2") {
+      var mUp = sd.s2.mainWebOnline !== false;
+      return {
+        idPrefix: "s2",
+        nodes: [
+          { id: "client", x: 105, y: 180, label: "ผู้ใช้", sub: "curl / Browser", status: "ok" },
+          { id: "proxy-1", x: 375, y: 180, label: "Proxy-1", sub: "203.0.113.10:80/443", status: "accent" },
+          {
+            id: "main-web",
+            x: 645,
+            y: 105,
+            label: "main-web",
+            sub: mUp ? "10.0.1.11:3000 (เปิด)" : "10.0.1.11:3000 (ดับ)",
+            status: mUp ? "ok" : "error"
+          },
+          {
+            id: "offline-node",
+            x: 645,
+            y: 255,
+            label: "old-service",
+            sub: "10.0.1.99:9999 (ปิด)",
+            status: "error"
+          }
+        ],
+        edges: [
+          { from: "client", to: "proxy-1", label: "HTTP/HTTPS", status: "accent" },
+          { from: "proxy-1", to: "main-web", label: "/ -> :3000", status: mUp ? "ok" : "error" },
+          { from: "proxy-1", to: "offline-node", label: "/old-service (502)", status: "error", dashed: true }
+        ]
+      };
+    }
+
+    if (stage.id === "stage-3") {
+      var s3 = sd.s3;
+      var hasFwd = s3.clientSlot === "forward";
+      var hasRev = s3.serverSlot === "reverse";
+      var nodes = [
+        { id: "client", x: 148, y: 92, label: "ผู้ใช้", sub: "198.51.100.42", status: "ok" },
+        {
+          id: "fwd",
+          x: 148,
+          y: 268,
+          label: hasFwd ? "Forward Proxy" : "ช่องวางฝั่ง Client",
+          sub: hasFwd ? "198.51.100.10 (คุ้มกันขาออก)" : "ยังไม่ได้วาง",
+          status: hasFwd ? "ok" : "warn"
+        },
+        {
+          id: "rev",
+          x: 602,
+          y: 102,
+          label: hasRev ? "Reverse Proxy" : "เปิดโล่งไม่มี Proxy",
+          sub: hasRev ? "203.0.113.10 (ด่านหน้า)" : "บอทยิงตรงเข้าหลังบ้านได้",
+          status: hasRev ? "accent" : "error"
+        },
+        {
+          id: "main-web",
+          x: 602,
+          y: 268,
+          label: "Uni Origin",
+          sub: s3.directAttackExposed && !hasRev ? "10.0.1.11:3000 (503 ล่ม)" : "10.0.1.11:3000",
+          status: s3.directAttackExposed && !hasRev ? "error" : "ok"
+        }
+      ];
+      return {
+        idPrefix: "s3",
+        zoneBox: {
+          x: 462,
+          y: 26,
+          w: 282,
+          h: 308,
+          protected: hasRev,
+          label: hasRev ? "Reverse Proxy Shield (ซ่อน IP หลังบ้าน)" : "Origin IP รั่วไหล: เข้าถึง :3000 ได้ตรง"
+        },
+        nodes: nodes,
+        edges: [
+          { from: "client", to: "fwd", label: hasFwd ? "Outbound" : "Direct", status: hasFwd ? "ok" : "warn" },
+          { from: "fwd", to: "rev", label: "rank0tech.ac.th", status: hasRev ? "accent" : "error" },
+          { from: "rev", to: "main-web", label: hasRev ? "Internal LAN" : "Exposed :3000", status: hasRev ? "ok" : "error", dashed: !hasRev }
+        ]
+      };
+    }
+
+    if (stage.id === "stage-4") {
+      var s4 = sd.s4;
+      var routes = s4.appliedRoutes || { library: "library-svc:4000", register: "offline-node:9999" };
+      var selfBanned = s4.rateLimitEnabled && !s4.xffEnabled;
+
+      function targetIdFor(svcStr) {
+        if (svcStr === "main-web:3000") return "main-web";
+        if (svcStr === "library-svc:4000") return "library-svc";
+        if (svcStr === "register-svc:5000") return "register-svc";
+        return "offline-node";
+      }
+
+      var libNode = targetIdFor(routes.library);
+      var regNode = targetIdFor(routes.register);
+
+      return {
+        idPrefix: "s4",
+        nodes: [
+          { id: "client", x: 92, y: 180, label: "ผู้ใช้", sub: "198.51.100.42", status: selfBanned ? "error" : "ok" },
+          {
+            id: "proxy-1",
+            x: 348,
+            y: 180,
+            label: "Nginx Reverse Proxy",
+            sub: s4.xffEnabled ? "X-Forwarded-For: ON" : selfBanned ? "429 Self-Ban (10.0.1.2)" : "X-Forwarded-For: OFF",
+            status: selfBanned ? "error" : "accent"
+          },
+          { id: "main-web", x: 656, y: 56, label: "main-web", sub: "10.0.1.11:3000", status: "ok" },
+          {
+            id: "library-svc",
+            x: 656,
+            y: 138,
+            label: "library-svc",
+            sub: "10.0.1.12:4000",
+            status: libNode === "library-svc" ? "ok" : "warn"
+          },
+          {
+            id: "register-svc",
+            x: 656,
+            y: 222,
+            label: "register-svc",
+            sub: "10.0.1.13:5000",
+            status: regNode === "register-svc" ? "ok" : "warn"
+          },
+          {
+            id: "offline-node",
+            x: 656,
+            y: 306,
+            label: "offline-node",
+            sub: "10.0.1.99:9999 (ปิด)",
+            status: libNode === "offline-node" || regNode === "offline-node" ? "error" : "idle"
+          }
+        ],
+        edges: [
+          {
+            from: "client",
+            to: "proxy-1",
+            label: selfBanned ? "429 Blocked" : "HTTPS",
+            status: selfBanned ? "error" : "accent"
+          },
+          { from: "proxy-1", to: "main-web", label: "/", status: "ok" },
+          {
+            from: "proxy-1",
+            to: libNode,
+            label: "/library",
+            status: libNode === "library-svc" ? "ok" : libNode === "offline-node" ? "error" : "warn"
+          },
+          {
+            from: "proxy-1",
+            to: regNode,
+            label: "/register",
+            status: regNode === "register-svc" ? "ok" : regNode === "offline-node" ? "error" : "warn"
+          }
+        ]
+      };
+    }
+
+    if (stage.id === "stage-5") {
+      var s5 = sd.s5;
+      var sim = BROWSER.evaluate(state);
+      var loads = sim.loads || [0, 0, 0];
+      var nodes5 = s5.webNodes || [true, true, true];
+      var totalIn = s5.botFlood ? (s5.rateLimitEnabled ? "6 + บอทถูกตัด" : "18 req/s (6 + บอท 12)") : "6 req/s";
+      var edgeTrafficLabel = s5.botFlood ? (s5.rateLimitEnabled ? "6 req/s (กรองบอท)" : "18 req/s (Bot)") : "6 req/s";
+      var lbSub =
+        s5.lbMode === "round_robin"
+          ? "Round Robin" + (s5.healthCheck ? " + HC" : "")
+          : "Single -> web-1 เท่านั้น";
+
+      function statusFor5(idx) {
+        if (!nodes5[idx]) return "error";
+        if (loads[idx] > 4) return "error";
+        if (loads[idx] > 3) return "warn";
+        return "ok";
+      }
+
+      return {
+        idPrefix: "s5",
+        nodes: [
+          {
+            id: "client",
+            x: 96,
+            y: 180,
+            label: s5.botFlood ? "ผู้ใช้ + บอท" : "ผู้ใช้ (ทราฟฟิก)",
+            sub: totalIn,
+            status: s5.botFlood && !s5.rateLimitEnabled ? "error" : "ok"
+          },
+          {
+            id: "proxy-1",
+            x: 374,
+            y: 180,
+            label: "Reverse Proxy",
+            sub: lbSub,
+            status: sim.statusCode === 200 ? "accent" : "warn",
+            w: 196
+          },
+          {
+            id: "web-1",
+            x: 656,
+            y: 74,
+            label: "web-1 (" + (nodes5[0] ? loads[0] + "/4" : "ปิด") + ")",
+            sub: "10.0.1.21:8080",
+            status: statusFor5(0),
+            bar: nodes5[0] ? Math.min(1, loads[0] / 4) : 0
+          },
+          {
+            id: "web-2",
+            x: 656,
+            y: 180,
+            label: "web-2 (" + (nodes5[1] ? loads[1] + "/4" : "ปิด") + ")",
+            sub: "10.0.1.22:8080",
+            status: statusFor5(1),
+            bar: nodes5[1] ? Math.min(1, loads[1] / 4) : 0,
+            clickable: state.currentStageIndex === 4 && stage.subPages[state.activeSubPage].id === "hc"
+          },
+          {
+            id: "web-3",
+            x: 656,
+            y: 286,
+            label: "web-3 (" + (nodes5[2] ? loads[2] + "/4" : "ปิด") + ")",
+            sub: "10.0.1.23:8080",
+            status: statusFor5(2),
+            bar: nodes5[2] ? Math.min(1, loads[2] / 4) : 0
+          }
+        ],
+        edges: [
+          { from: "client", to: "proxy-1", label: edgeTrafficLabel, status: s5.botFlood && !s5.rateLimitEnabled ? "error" : "accent" },
+          { from: "proxy-1", to: "web-1", status: statusFor5(0) },
+          {
+            from: "proxy-1",
+            to: "web-2",
+            status: s5.lbMode === "single" ? "idle" : statusFor5(1),
+            dashed: !nodes5[1] || s5.lbMode === "single"
+          },
+          {
+            from: "proxy-1",
+            to: "web-3",
+            status: s5.lbMode === "single" ? "idle" : statusFor5(2),
+            dashed: s5.lbMode === "single"
+          }
+        ]
+      };
+    }
+
+    // Stage 6
+    var s6 = sd.s6;
+    var p1Up = s6.proxy1Online !== false;
+    var failoverOn = !!s6.failoverEnabled;
+    var wNodes6 = s6.webNodes || [true, true, true];
+    var vipOnProxy1 = p1Up;
+    var activeProxyId = vipOnProxy1 ? "proxy-1" : failoverOn ? "proxy-2" : "proxy-1";
+
+    var edges6 = [
+      { from: "client", to: "dns", label: "DNS Query", status: "accent" },
+      {
+        from: "dns",
+        to: "proxy-1",
+        label: vipOnProxy1 ? "VIP 203.0.113.10" : failoverOn ? "Timeout" : "VIP BLACKOUT",
+        status: vipOnProxy1 ? "ok" : "error",
+        dashed: !vipOnProxy1
+      }
+    ];
+    if (failoverOn) {
+      edges6.push({
+        from: "dns",
+        to: "proxy-2",
+        label: !vipOnProxy1 ? "VIP Failover .10" : "Standby Sync",
+        status: !vipOnProxy1 ? "accent" : "idle",
+        dashed: vipOnProxy1
+      });
+    }
+    ["web-1", "web-2", "web-3"].forEach(function (wid, idx) {
+      edges6.push({
+        from: activeProxyId,
+        to: wid,
+        status: (!vipOnProxy1 && !failoverOn) || !wNodes6[idx] ? "error" : "ok",
+        dashed: (!vipOnProxy1 && !failoverOn) || !wNodes6[idx]
+      });
+    });
+
+    var nodes6 = [
+      { id: "client", x: 104, y: 96, label: "ผู้ใช้", sub: "198.51.100.42", status: !vipOnProxy1 && !failoverOn ? "error" : "ok" },
+      {
+        id: "dns",
+        x: 104,
+        y: 264,
+        label: "DNS -> VIP",
+        sub: "203.0.113.10",
+        status: "accent"
+      },
+      {
+        id: "proxy-1",
+        x: 382,
+        y: failoverOn ? 102 : 180,
+        label: p1Up ? "Proxy-1 (Active VIP)" : "Proxy-1 (ดับ)",
+        sub: "10.0.1.2",
+        status: p1Up ? "accent" : "error",
+        clickable: true
+      },
+      {
+        id: "web-1",
+        x: 656,
+        y: 74,
+        label: wNodes6[0] ? "web-1 (ออนไลน์)" : "web-1 (ดับ)",
+        sub: "10.0.1.21:8080",
+        status: wNodes6[0] ? "ok" : "error",
+        clickable: true
+      },
+      {
+        id: "web-2",
+        x: 656,
+        y: 180,
+        label: wNodes6[1] ? "web-2 (ออนไลน์)" : "web-2 (ดับ)",
+        sub: "10.0.1.22:8080",
+        status: wNodes6[1] ? "ok" : "error",
+        clickable: true
+      },
+      {
+        id: "web-3",
+        x: 656,
+        y: 286,
+        label: wNodes6[2] ? "web-3 (ออนไลน์)" : "web-3 (ดับ)",
+        sub: "10.0.1.23:8080",
+        status: wNodes6[2] ? "ok" : "error",
+        clickable: true
+      }
+    ];
+    if (failoverOn) {
+      nodes6.push({
+        id: "proxy-2",
+        x: 382,
+        y: 262,
+        label: vipOnProxy1 ? "Proxy-2 (Standby)" : "Proxy-2 (Active VIP)",
+        sub: "10.0.1.3 Keepalived",
+        status: vipOnProxy1 ? "ok" : "accent"
+      });
+    }
+
+    return {
+      idPrefix: "s6",
+      nodes: nodes6,
+      edges: edges6
+    };
+  }
+
+  function buildSandboxTopologyModel() {
+    var sb = state.sandbox;
+    var dnsOk = sb.dnsIp === "203.0.113.10";
+    var p1 = sb.proxy1Online !== false;
+    var p2Ready = !!sb.proxy2Online && !!sb.failoverEnabled;
+    var activeProxy = p1 ? "proxy-1" : p2Ready ? "proxy-2" : "proxy-1";
+    var sim = BROWSER.evaluate(state);
+    var loads = sim.loads || [0, 0, 0];
+    var wNodes = sb.webNodes || [true, true, true];
+
+    function wStatus(i) {
+      if (!wNodes[i]) return "error";
+      if (loads[i] > 4) return "error";
+      if (loads[i] > 3) return "warn";
+      return "ok";
+    }
+
+    var edges = [
+      { from: "client", to: "dns", label: sb.botFlood ? "Bot+User" : "Query", status: sb.botFlood && !sb.rateLimitEnabled ? "warn" : "accent" },
+      {
+        from: "dns",
+        to: "proxy-1",
+        label: dnsOk ? (p1 ? "VIP .10" : "Offline") : "Bad .99",
+        status: dnsOk && p1 ? "ok" : "error",
+        dashed: !dnsOk || !p1
+      },
+      {
+        from: "dns",
+        to: "proxy-2",
+        label: !p1 && p2Ready && dnsOk ? "Failover .10" : sb.failoverEnabled ? "VIP Sync" : "Off",
+        status: !p1 && p2Ready && dnsOk ? "accent" : "idle",
+        dashed: p1 || !p2Ready || !dnsOk
+      }
+    ];
+    ["web-1", "web-2", "web-3"].forEach(function (wid, idx) {
+      edges.push({
+        from: activeProxy,
+        to: wid,
+        status: sim.statusCode === 0 ? "error" : wStatus(idx),
+        dashed: !wNodes[idx] || sim.statusCode === 0
+      });
+    });
+
+    return {
+      idPrefix: "sb",
+      nodes: [
+        {
+          id: "client",
+          x: 104,
+          y: 96,
+          label: sb.botFlood ? "ผู้ใช้ + บอท" : "ผู้ใช้",
+          sub: (sb.botFlood ? sb.trafficRps + 12 : sb.trafficRps) + " req/s",
+          status: sb.botFlood && !sb.rateLimitEnabled ? "error" : "ok"
+        },
+        {
+          id: "dns",
+          x: 104,
+          y: 264,
+          label: "DNS -> VIP",
+          sub: sb.dnsIp,
+          status: dnsOk ? "ok" : "error"
+        },
+        {
+          id: "proxy-1",
+          x: 382,
+          y: 100,
+          label: p1 ? "Proxy-1 (เปิด)" : "Proxy-1 (ดับ)",
+          sub: sb.xffEnabled ? "XFF: ON" : "XFF: OFF",
+          status: p1 ? (sim.statusCode === 429 ? "error" : "accent") : "error",
+          clickable: true
+        },
+        {
+          id: "proxy-2",
+          x: 382,
+          y: 260,
+          label: p2Ready ? (p1 ? "Proxy-2 (สำรอง)" : "Proxy-2 (VIP)") : "Proxy-2 (ปิด)",
+          sub: "10.0.1.3 Keepalived",
+          status: !p2Ready ? "idle" : p1 ? "ok" : "accent"
+        },
+        {
+          id: "web-1",
+          x: 656,
+          y: 74,
+          label: wNodes[0] ? "web-1 (" + loads[0] + "/4)" : "web-1 (ดับ)",
+          sub: "10.0.1.21:8080",
+          status: wStatus(0),
+          bar: wNodes[0] ? Math.min(1, loads[0] / 4) : 0,
+          clickable: true
+        },
+        {
+          id: "web-2",
+          x: 656,
+          y: 180,
+          label: wNodes[1] ? "web-2 (" + loads[1] + "/4)" : "web-2 (ดับ)",
+          sub: "10.0.1.22:8080",
+          status: wStatus(1),
+          bar: wNodes[1] ? Math.min(1, loads[1] / 4) : 0,
+          clickable: true
+        },
+        {
+          id: "web-3",
+          x: 656,
+          y: 286,
+          label: wNodes[2] ? "web-3 (" + loads[2] + "/4)" : "web-3 (ดับ)",
+          sub: "10.0.1.23:8080",
+          status: wStatus(2),
+          bar: wNodes[2] ? Math.min(1, loads[2] / 4) : 0,
+          clickable: true
+        }
+      ],
+      edges: edges
+    };
+  }
+
+  function getActiveIncidentDef() {
+    return (DATA.incidents || []).filter(function (c) {
+      return c.id === state.activeIncidentId;
+    })[0] || (DATA.incidents && DATA.incidents[0]) || null;
+  }
+
+  function buildIncidentTopologyModel() {
+    var incDef = getActiveIncidentDef();
+    var inc = incDef && state.incidentStates ? state.incidentStates[incDef.id] : null;
+    if (!incDef || !inc) {
+      return buildSandboxTopologyModel();
+    }
+    var disc = inc.discovered || {};
+
+    if (incDef.layout === "routing") {
+      var revealed = !!(disc.http || disc.logs || inc.lastConfigMsg);
+      var routes = inc.routes || { library: "library-svc:4000", register: "register-svc:5000" };
+      function targetIdInc(svcStr) {
+        if (svcStr === "main-web:3000") return "main-web";
+        if (svcStr === "library-svc:4000") return "library-svc";
+        if (svcStr === "register-svc:5000") return "register-svc";
+        return "offline-node";
+      }
+      var libNode = targetIdInc(routes.library);
+      var regNode = targetIdInc(routes.register);
+      return {
+        idPrefix: "inc",
+        nodes: [
+          { id: "client", x: 92, y: 180, label: "ผู้ใช้", sub: "198.51.100.42", status: "ok" },
+          {
+            id: "proxy-1",
+            x: 348,
+            y: 180,
+            label: "Nginx Reverse Proxy",
+            sub: revealed ? "203.0.113.10" : "ตรวจ Routing",
+            status: revealed && (libNode !== "library-svc" || regNode !== "register-svc") ? "warn" : "accent"
+          },
+          { id: "main-web", x: 656, y: 56, label: "main-web", sub: "10.0.1.11:3000", status: "ok" },
+          {
+            id: "library-svc",
+            x: 656,
+            y: 138,
+            label: "library-svc",
+            sub: "10.0.1.12:4000",
+            status: revealed ? (libNode === "library-svc" ? "ok" : "warn") : "accent"
+          },
+          {
+            id: "register-svc",
+            x: 656,
+            y: 222,
+            label: "register-svc",
+            sub: "10.0.1.13:5000",
+            status: revealed ? (regNode === "register-svc" ? "ok" : "warn") : "accent"
+          },
+          {
+            id: "offline-node",
+            x: 656,
+            y: 306,
+            label: "offline-node",
+            sub: "10.0.1.99:9999 (ปิด)",
+            status: revealed && (libNode === "offline-node" || regNode === "offline-node") ? "error" : "idle"
+          }
+        ],
+        edges: [
+          { from: "client", to: "proxy-1", label: "HTTPS", status: "accent" },
+          { from: "proxy-1", to: "main-web", label: "/", status: "ok" },
+          {
+            from: "proxy-1",
+            to: libNode,
+            label: "/library",
+            status: revealed ? (libNode === "library-svc" ? "ok" : libNode === "offline-node" ? "error" : "warn") : "accent"
+          },
+          {
+            from: "proxy-1",
+            to: regNode,
+            label: "/register",
+            status: revealed ? (regNode === "register-svc" ? "ok" : regNode === "offline-node" ? "error" : "warn") : "accent"
+          }
+        ]
+      };
+    }
+
+    var dnsOk = inc.dnsIp === "203.0.113.10";
+    var dnsKnown = dnsOk || !!disc.dns;
+    var p1 = inc.proxy1Online !== false;
+    var fo = !!inc.failoverEnabled;
+    var p1Known = p1 || !!disc.service || !!disc.http || !!disc.logs;
+    var activeProxy = p1 ? "proxy-1" : fo ? "proxy-2" : "proxy-1";
+    var sim = BROWSER.evaluate(state);
+    var loads = sim.loads || [0, 0, 0];
+    var wNodes = inc.webNodes || [true, true, true];
+
+    function wIncStatus(i) {
+      if (!wNodes[i]) return disc.logs || disc.service || disc.http ? "error" : "warn";
+      if (loads[i] > 4) return "error";
+      if (loads[i] > 3) return "warn";
+      return "ok";
+    }
+
+    var p1Sub = "Edge Proxy";
+    if (disc.headers || disc.logs) {
+      if (inc.tlsExpired) p1Sub = "TLS Expired";
+      else if (!inc.wafEnabled) p1Sub = "WAF: OFF";
+      else if (!inc.xffEnabled) p1Sub = "XFF: OFF";
+      else if (inc.gzipEnabled === false) p1Sub = "Gzip: OFF";
+      else p1Sub = "Edge Shield";
+    }
+
+    var edges = [
+      {
+        from: "client",
+        to: "dns",
+        label: inc.botFlood && !inc.rateLimitEnabled ? "Bot+User" : "Query",
+        status: inc.botFlood && !inc.rateLimitEnabled ? "warn" : "accent"
+      },
+      {
+        from: "dns",
+        to: "proxy-1",
+        label: !dnsKnown ? "DNS Check" : dnsOk ? (p1 ? "VIP .10" : "Offline") : "Bad .99",
+        status: !dnsKnown ? "warn" : dnsOk && p1 ? "ok" : "error",
+        dashed: !dnsKnown || !dnsOk || !p1
+      },
+      {
+        from: "dns",
+        to: "proxy-2",
+        label: !p1 && fo && dnsOk ? "Failover .10" : fo ? "VIP Sync" : "Off",
+        status: !p1 && fo && dnsOk ? "accent" : "idle",
+        dashed: p1 || !fo || !dnsOk
+      }
+    ];
+    ["web-1", "web-2", "web-3"].forEach(function (wid, idx) {
+      edges.push({
+        from: activeProxy,
+        to: wid,
+        status: sim.statusCode === 0 ? "error" : wIncStatus(idx),
+        dashed: !wNodes[idx] || sim.statusCode === 0
+      });
+    });
+
+    return {
+      idPrefix: "inc",
+      nodes: [
+        {
+          id: "client",
+          x: 104,
+          y: 96,
+          label: inc.botFlood ? "ผู้ใช้ + บอท" : "ผู้ใช้",
+          sub: (inc.botFlood && !inc.rateLimitEnabled ? 18 : 6) + " req/s",
+          status: inc.botFlood && !inc.rateLimitEnabled ? "error" : "ok"
+        },
+        {
+          id: "dns",
+          x: 104,
+          y: 264,
+          label: "DNS -> VIP",
+          sub: dnsKnown ? inc.dnsIp : "ตรวจ nslookup",
+          status: !dnsKnown ? "warn" : dnsOk ? "ok" : "error"
+        },
+        {
+          id: "proxy-1",
+          x: 382,
+          y: 100,
+          label: p1 ? "Proxy-1 (เปิด)" : p1Known ? "Proxy-1 (ดับ)" : "Proxy-1 (?)",
+          sub: p1Sub,
+          status: p1 ? (sim.statusCode === 429 || sim.statusCode === 526 ? "error" : "accent") : "error",
+          clickable: true
+        },
+        {
+          id: "proxy-2",
+          x: 382,
+          y: 260,
+          label: fo ? (p1 ? "Proxy-2 (สำรอง)" : "Proxy-2 (VIP)") : "Proxy-2 (ปิด)",
+          sub: "10.0.1.3 Keepalived",
+          status: !fo ? "idle" : p1 ? "ok" : "accent"
+        },
+        {
+          id: "web-1",
+          x: 656,
+          y: 74,
+          label: wNodes[0] ? "web-1 (" + loads[0] + "/4)" : "web-1 (ดับ)",
+          sub: "10.0.1.21:8080",
+          status: wIncStatus(0),
+          bar: wNodes[0] ? Math.min(1, loads[0] / 4) : 0,
+          clickable: true
+        },
+        {
+          id: "web-2",
+          x: 656,
+          y: 180,
+          label: wNodes[1] ? "web-2 (" + loads[1] + "/4)" : "web-2 (ดับ)",
+          sub: "10.0.1.22:8080",
+          status: wIncStatus(1),
+          bar: wNodes[1] ? Math.min(1, loads[1] / 4) : 0,
+          clickable: true
+        },
+        {
+          id: "web-3",
+          x: 656,
+          y: 286,
+          label: wNodes[2] ? "web-3 (" + loads[2] + "/4)" : "web-3 (ดับ)",
+          sub: "10.0.1.23:8080",
+          status: wIncStatus(2),
+          bar: wNodes[2] ? Math.min(1, loads[2] / 4) : 0,
+          clickable: true
+        }
+      ],
+      edges: edges
+    };
+  }
+
+  // Monitor + Telemetry Rendering
+  function renderMonitorAndTelemetry(evalRes) {
+    var res = evalRes || BROWSER.evaluate(state);
+    var isSandbox = state.view === "sandbox";
+    var isInc = state.view === "incidents";
+
+    var uptimeEl = byId(isSandbox ? "sandbox-telemetry-uptime" : isInc ? "inc-telemetry-uptime" : "telemetry-uptime");
+    var affEl = byId(isSandbox ? "sandbox-telemetry-affected" : isInc ? "inc-telemetry-affected" : "telemetry-affected");
+    var svcBar = byId(isSandbox ? "sandbox-service-bar" : isInc ? "inc-service-bar" : "service-status-bar");
+    var browserMount = byId(isSandbox ? "sandbox-browser-mount" : isInc ? "inc-browser-mount" : "mini-browser-mount");
+    var feedMount = byId(isSandbox ? "sandbox-feed-mount" : isInc ? null : "campus-feed-mount");
+
+    if (isInc) {
+      var solvedEl = byId("inc-telemetry-solved");
+      if (solvedEl) {
+        var solvedCount = (DATA.incidents || []).filter(function (c) {
+          return state.incidentProgress && state.incidentProgress[c.id] && state.incidentProgress[c.id].status === "solved";
+        }).length;
+        solvedEl.textContent = solvedCount + "/" + (DATA.incidents ? DATA.incidents.length : 5);
+      }
+    }
+
+    if (uptimeEl) {
+      uptimeEl.textContent = res.uptimePct + "%";
+      uptimeEl.className =
+        "telemetry-val tabular " + (res.uptimePct >= 99 ? "is-ok" : res.uptimePct >= 50 ? "is-warn" : "is-err");
+    }
+    if (affEl) {
+      affEl.textContent = res.affectedStudents.toLocaleString() + " คน";
+      affEl.className =
+        "telemetry-val tabular " + (res.affectedStudents === 0 ? "is-ok" : res.affectedStudents < 6000 ? "is-warn" : "is-err");
+    }
+
+    if (svcBar) {
+      var chips = [
+        { name: "DNS", cls: res.statusCode === 0 && res.failReason.indexOf("DNS") !== -1 ? "is-err" : "is-ok" },
+        {
+          name: "HTTP:" + (res.statusCode || "ERR"),
+          cls: res.statusCode === 200 ? "is-ok" : res.statusCode === 404 ? "is-warn" : "is-err"
+        },
+        { name: "Cache:" + res.cacheStatus, cls: res.cacheStatus === "HIT" ? "is-ok" : "is-warn" }
+      ];
+      svcBar.innerHTML = chips
+        .map(function (c) {
+          return '<span class="svc-chip ' + c.cls + '"><span class="svc-dot"></span>' + escapeHtml(c.name) + "</span>";
+        })
+        .join("");
+    }
+
+    if (browserMount) {
+      BROWSER.render(browserMount, state, res, {
+        onNavigate: function (nextPath) {
+          state.browserPath = nextPath;
+          if (isInc && state.activeIncidentId && state.incidentStates[state.activeIncidentId]) {
+            state.incidentStates[state.activeIncidentId].discovered.http = true;
+            renderIncidentWorkspace();
+          }
+          saveState();
+          refreshVisualMonitors();
+        },
+        onRefresh: function (path) {
+          var fresh = BROWSER.evaluate(state);
+          pushFeed("Browser Check", fresh.logLine, fresh.statusCode === 200 ? "ok" : "err");
+          if (state.view === "stage") {
+            handleStageBrowserRefresh(path, fresh);
+          } else if (isInc && state.activeIncidentId && state.incidentStates[state.activeIncidentId]) {
+            state.incidentStates[state.activeIncidentId].discovered.http = true;
+            renderIncidentWorkspace();
+          }
+          saveState();
+          refreshVisualMonitors();
+        }
+      });
+    }
+
+    if (feedMount) {
+      feedMount.innerHTML =
+        '<div class="feed-list">' +
+        (state.campusFeed || [])
+          .map(function (item) {
+            var cls = item.level === "err" ? "is-err" : item.level === "ok" ? "is-ok" : item.level === "warn" ? "is-warn" : "";
+            return (
+              '<div class="feed-item ' + cls + '">' +
+              '<div class="feed-meta"><span class="feed-author">' +
+              escapeHtml(item.author) +
+              "</span><span>" +
+              escapeHtml(item.ts) +
+              "</span></div>" +
+              "<div>" +
+              escapeHtml(item.text) +
+              "</div></div>"
+            );
+          })
+          .join("") +
+        "</div>";
+    }
+    updateTopbarLogbookCount();
+  }
+
+  function handleStageBrowserRefresh(path, res) {
+    var stage = DATA.stages[state.currentStageIndex];
+    if (!stage) return;
+    if (stage.id === "stage-1" && res.statusCode === 0) {
+      unlockCrash("crash-dns", "ผู้ใช้เปิด rank0tech.ac.th ไม่ขึ้นเพราะ DNS ชี้ไป 203.0.113.99");
+      if (markObjective("stage-1", "obj-1-crash")) {
+        renderStagePage();
+      }
+    }
+    if (stage.id === "stage-2") {
+      if (res.statusCode === 502) {
+        unlockCrash("crash-http", "เปิดเส้นทางที่พอร์ตปิดแล้วเจอ 502 Bad Gateway");
+        markObjective("stage-2", "obj-2-crash");
+        markObjective("stage-2", "obj-2-502");
+        renderStagePage();
+      } else if (res.statusCode === 404 && path === "/secret-page") {
+        if (markObjective("stage-2", "obj-2-404")) renderStagePage();
+      } else if (res.statusCode === 200 && state.stageData.s2.mainWebOnline) {
+        if (markObjective("stage-2", "obj-2-200")) renderStagePage();
+      }
+    }
+  }
+
+  function buildAmbientFlowForCurrent(evalRes) {
+    var sd = state.stageData;
+    if (state.view === "sandbox") {
+      var sb = state.sandbox;
+      var dnsOk = sb.dnsIp === "203.0.113.10";
+      if (!dnsOk) {
+        return [{ path: ["client", "dns", "proxy-1"], color: "error", rateMs: 920, bounceAtEnd: true }];
+      }
+      var p1 = sb.proxy1Online !== false;
+      var p2Ready = !!sb.proxy2Online && !!sb.failoverEnabled;
+      var activeProxy = p1 ? "proxy-1" : p2Ready ? "proxy-2" : "proxy-1";
+      if (!p1 && !p2Ready) {
+        return [{ path: ["client", "dns", "proxy-1"], color: "error", rateMs: 740, bounceAtEnd: true }];
+      }
+      if (sb.rateLimitEnabled && !sb.xffEnabled) {
+        return [{ path: ["client", "dns", activeProxy], color: "error", rateMs: 700, bounceAtEnd: true }];
+      }
+      var sbStreams = [];
+      var wNodes = sb.webNodes || [true, true, true];
+      var rate = Math.max(460, Math.round(2800 / Math.max(2, sb.trafficRps || 5)));
+      if (sb.lbMode === "single") {
+        sbStreams.push({
+          path: ["client", "dns", activeProxy, "web-1"],
+          color: evalRes && evalRes.statusCode === 503 ? "warn" : "ok",
+          rateMs: Math.max(380, Math.round(rate * 0.7)),
+          bounceAtEnd: evalRes && evalRes.statusCode !== 200
+        });
+      } else {
+        var pool = sb.healthCheck
+          ? [0, 1, 2].filter(function (i) { return wNodes[i]; })
+          : [0, 1, 2];
+        pool.forEach(function (idx, k) {
+          var dead = !wNodes[idx];
+          sbStreams.push({
+            path: ["client", "dns", activeProxy, "web-" + (idx + 1)],
+            color: dead ? "error" : "ok",
+            rateMs: rate + k * 140,
+            bounceAtEnd: dead
+          });
+        });
+      }
+      if (sb.botFlood) {
+        if (sb.rateLimitEnabled) {
+          sbStreams.push({ path: ["client", "dns", activeProxy], color: "error", rateMs: 420, speedMs: 240, bounceAtEnd: true });
+        } else {
+          sbStreams.push({ path: ["client", "dns", activeProxy, "web-1"], color: "error", rateMs: 420, speedMs: 240, bounceAtEnd: true });
+          sbStreams.push({ path: ["client", "dns", activeProxy, "web-2"], color: "error", rateMs: 480, speedMs: 240, bounceAtEnd: true });
+        }
+      }
+      return sbStreams;
+    }
+
+    if (state.view === "incidents") {
+      var incDef = getActiveIncidentDef();
+      var inc = incDef && state.incidentStates ? state.incidentStates[incDef.id] : null;
+      if (!incDef || !inc) return [{ path: ["client", "dns", "proxy-1"], color: "ok", rateMs: 900 }];
+      if (incDef.layout === "routing") {
+        var rInc = inc.routes || { library: "library-svc:4000", register: "register-svc:5000" };
+        var toIdInc = function (v) {
+          return v === "main-web:3000" ? "main-web" : v === "library-svc:4000" ? "library-svc" : v === "register-svc:5000" ? "register-svc" : "offline-node";
+        };
+        var lDest = toIdInc(rInc.library);
+        var gDest = toIdInc(rInc.register);
+        return [
+          { path: ["client", "proxy-1", "main-web"], color: "ok", rateMs: 1100 },
+          { path: ["client", "proxy-1", lDest], color: lDest === "library-svc" ? "ok" : "warn", rateMs: 1320, bounceAtEnd: lDest === "offline-node" },
+          { path: ["client", "proxy-1", gDest], color: gDest === "register-svc" ? "ok" : gDest === "offline-node" ? "error" : "warn", rateMs: 1180, bounceAtEnd: gDest === "offline-node" }
+        ];
+      }
+      if (inc.dnsIp !== "203.0.113.10") {
+        return [{ path: ["client", "dns", "proxy-1"], color: "error", rateMs: 900, bounceAtEnd: true }];
+      }
+      var ip1 = inc.proxy1Online !== false;
+      var ifo = !!inc.failoverEnabled;
+      var iActiveProxy = ip1 ? "proxy-1" : ifo ? "proxy-2" : "proxy-1";
+      if (!ip1 && !ifo) {
+        return [{ path: ["client", "dns", "proxy-1"], color: "error", rateMs: 720, bounceAtEnd: true }];
+      }
+      if (inc.tlsExpired || (inc.rateLimitEnabled && !inc.xffEnabled)) {
+        return [{ path: ["client", "dns", iActiveProxy], color: "error", rateMs: 680, bounceAtEnd: true }];
+      }
+      var iStreams = [];
+      var iwNodes = inc.webNodes || [true, true, true];
+      var iPool = inc.healthCheck ? [0, 1, 2].filter(function (i) { return iwNodes[i]; }) : [0, 1, 2];
+      iPool.forEach(function (idx, k) {
+        var dead = !iwNodes[idx];
+        iStreams.push({
+          path: ["client", "dns", iActiveProxy, "web-" + (idx + 1)],
+          color: dead ? "error" : "ok",
+          rateMs: 760 + k * 140,
+          bounceAtEnd: dead
+        });
+      });
+      if (inc.botFlood) {
+        if (inc.rateLimitEnabled) {
+          iStreams.push({ path: ["client", "dns", iActiveProxy], color: "error", rateMs: 420, speedMs: 240, bounceAtEnd: true });
+        } else {
+          iStreams.push({ path: ["client", "dns", iActiveProxy, "web-1"], color: "error", rateMs: 420, speedMs: 240, bounceAtEnd: true });
+          iStreams.push({ path: ["client", "dns", iActiveProxy, "web-3"], color: "error", rateMs: 490, speedMs: 240, bounceAtEnd: true });
+        }
+      }
+      return iStreams;
+    }
+
+    var stage = DATA.stages[state.currentStageIndex] || DATA.stages[0];
+    if (stage.id === "stage-1") {
+      var s1Ok = sd.s1.dnsIp === "203.0.113.10";
+      return s1Ok
+        ? [
+            { path: ["client", "dns"], color: "accent", rateMs: 2100 },
+            { path: ["client", "proxy-1"], color: "ok", rateMs: 820 }
+          ]
+        : [
+            { path: ["client", "dns"], color: "accent", rateMs: 1650 },
+            { path: ["client", "broken-ip"], color: "error", rateMs: 920, bounceAtEnd: true }
+          ];
+    }
+
+    if (stage.id === "stage-2") {
+      var mUp = sd.s2.mainWebOnline !== false;
+      return [
+        { path: ["client", "proxy-1", "main-web"], color: mUp ? "ok" : "error", rateMs: 840, bounceAtEnd: !mUp },
+        { path: ["client", "proxy-1", "offline-node"], color: "error", rateMs: 1850, bounceAtEnd: true }
+      ];
+    }
+
+    if (stage.id === "stage-3") {
+      var hasRev = sd.s3.serverSlot === "reverse";
+      return hasRev
+        ? [
+            { path: ["client", "fwd", "rev", "main-web"], color: "ok", rateMs: 920 },
+            { path: ["fwd", "rev"], color: "error", rateMs: 1050, speedMs: 260, bounceAtEnd: true }
+          ]
+        : [
+            { path: ["client", "fwd", "rev", "main-web"], color: "warn", rateMs: 960 },
+            { path: ["fwd", "rev", "main-web"], color: "error", rateMs: 680, speedMs: 250, bounceAtEnd: sd.s3.directAttackExposed }
+          ];
+    }
+
+    if (stage.id === "stage-4") {
+      var s4 = sd.s4;
+      if (s4.rateLimitEnabled && !s4.xffEnabled) {
+        return [{ path: ["client", "proxy-1"], color: "error", rateMs: 640, bounceAtEnd: true }];
+      }
+      var routes = s4.appliedRoutes || { library: "library-svc:4000", register: "offline-node:9999" };
+      var toId = function (v) {
+        return v === "main-web:3000" ? "main-web" : v === "library-svc:4000" ? "library-svc" : v === "register-svc:5000" ? "register-svc" : "offline-node";
+      };
+      var libDest = toId(routes.library);
+      var regDest = toId(routes.register);
+      return [
+        { path: ["client", "proxy-1", "main-web"], color: "ok", rateMs: 1150 },
+        { path: ["client", "proxy-1", libDest], color: libDest === "library-svc" ? "ok" : "warn", rateMs: 1350, bounceAtEnd: libDest === "offline-node" },
+        { path: ["client", "proxy-1", regDest], color: regDest === "register-svc" ? "ok" : regDest === "offline-node" ? "error" : "warn", rateMs: 1200, bounceAtEnd: regDest === "offline-node" }
+      ];
+    }
+
+    if (stage.id === "stage-5") {
+      var s5 = sd.s5;
+      var s5Streams = [];
+      var w5 = s5.webNodes || [true, true, true];
+      if (s5.lbMode === "single") {
+        s5Streams.push({
+          path: ["client", "proxy-1", "web-1"],
+          color: evalRes && evalRes.statusCode === 503 ? "error" : "warn",
+          rateMs: 460,
+          bounceAtEnd: evalRes && evalRes.statusCode === 503
+        });
+      } else {
+        var targets = s5.healthCheck
+          ? [0, 1, 2].filter(function (i) { return w5[i]; })
+          : [0, 1, 2];
+        targets.forEach(function (idx, k) {
+          var dead = !w5[idx];
+          s5Streams.push({
+            path: ["client", "proxy-1", "web-" + (idx + 1)],
+            color: dead ? "error" : "ok",
+            rateMs: 680 + k * 140,
+            bounceAtEnd: dead
+          });
+        });
+      }
+      if (s5.botFlood) {
+        if (s5.rateLimitEnabled) {
+          s5Streams.push({ path: ["client", "proxy-1"], color: "error", rateMs: 390, speedMs: 240, bounceAtEnd: true });
+        } else {
+          s5Streams.push({ path: ["client", "proxy-1", "web-1"], color: "error", rateMs: 410, speedMs: 240, bounceAtEnd: true });
+          s5Streams.push({ path: ["client", "proxy-1", "web-2"], color: "error", rateMs: 470, speedMs: 240, bounceAtEnd: true });
+          s5Streams.push({ path: ["client", "proxy-1", "web-3"], color: "error", rateMs: 520, speedMs: 240, bounceAtEnd: true });
+        }
+      }
+      return s5Streams;
+    }
+
+    // Stage 6
+    var s6 = sd.s6;
+    var p1Up = s6.proxy1Online !== false;
+    var foOn = !!s6.failoverEnabled;
+    if (!p1Up && !foOn) {
+      return [{ path: ["client", "dns", "proxy-1"], color: "error", rateMs: 620, bounceAtEnd: true }];
+    }
+    var pId = p1Up ? "proxy-1" : "proxy-2";
+    var w6 = s6.webNodes || [true, true, true];
+    var s6Streams = [];
+    w6.forEach(function (up, i) {
+      if (up) {
+        s6Streams.push({
+          path: ["client", "dns", pId, "web-" + (i + 1)],
+          color: p1Up ? "ok" : "accent",
+          rateMs: 740 + i * 160
+        });
+      }
+    });
+    if (s6Streams.length === 0) {
+      s6Streams.push({ path: ["client", "dns", pId, "web-1"], color: "error", rateMs: 780, bounceAtEnd: true });
+    }
+    return s6Streams;
+  }
+
+  function refreshVisualMonitors() {
+    var res = BROWSER.evaluate(state);
+    var isSandbox = state.view === "sandbox";
+    var isInc = state.view === "incidents";
+    var svgEl = byId(isSandbox ? "sandbox-topology-svg" : isInc ? "incident-topology-svg" : "topology-svg");
+    var capEl = byId(isSandbox ? "sandbox-topology-caption" : isInc ? "incident-topology-caption" : "topology-caption");
+    var model = buildTopologyModelForCurrent();
+
+    TOPO.render(svgEl, model, {
+      onNodeClick: handleTopologyNodeClick
+    });
+    TOPO.setAmbientFlow(svgEl, buildAmbientFlowForCurrent(res));
+    if (capEl) {
+      capEl.textContent = res.failReason || "สถานะปกติ: " + res.servedBy;
+    }
+    renderMonitorAndTelemetry(res);
+  }
+
+  function handleTopologyNodeClick(nodeId) {
+    SOUND.playClick();
+    if (state.view === "incidents") {
+      var incDef = getActiveIncidentDef();
+      var inc = incDef && state.incidentStates ? state.incidentStates[incDef.id] : null;
+      if (!incDef || !inc || incDef.layout !== "cluster") return;
+      if (nodeId === "proxy-1") {
+        inc.proxy1Online = !inc.proxy1Online;
+        inc.discovered.service = true;
+      } else if (nodeId.indexOf("web-") === 0) {
+        var wi = parseInt(nodeId.split("-")[1], 10) - 1;
+        inc.webNodes[wi] = !inc.webNodes[wi];
+        inc.discovered.service = true;
+      } else {
+        return;
+      }
+      saveState();
+      renderIncidentWorkspace();
+      refreshVisualMonitors();
+      return;
+    }
+    if (state.view === "sandbox") {
+      if (nodeId === "proxy-1") {
+        state.sandbox.proxy1Online = !state.sandbox.proxy1Online;
+        pushFeed(
+          "Sandbox",
+          state.sandbox.proxy1Online ? "เปิด Proxy-1 กลับมาทำงาน" : "ปิด Proxy-1 (ดูผล VIP Failover)",
+          state.sandbox.proxy1Online ? "ok" : "warn"
+        );
+      } else if (nodeId.indexOf("web-") === 0) {
+        var sIdx = parseInt(nodeId.split("-")[1], 10) - 1;
+        state.sandbox.webNodes[sIdx] = !state.sandbox.webNodes[sIdx];
+        pushFeed("Sandbox", "สลับสถานะ " + nodeId, state.sandbox.webNodes[sIdx] ? "ok" : "warn");
+      }
+      saveState();
+      renderSandboxControls();
+      refreshVisualMonitors();
+      return;
+    }
+
+    var stage = DATA.stages[state.currentStageIndex];
+    if (!stage) return;
+
+    if (stage.id === "stage-5" && nodeId === "web-2") {
+      var s5Sub = stage.subPages[state.activeSubPage];
+      if (!s5Sub || s5Sub.id !== "hc") {
+        showToast("ขั้นตอน 5B", "สลับปิด web-2 ได้ในขั้นตอน 5B", "warn");
+        return;
+      }
+      state.stageData.s5.lbMode = "round_robin";
+      state.stageData.s5.botFlood = false;
+      state.stageData.s5.webNodes[0] = true;
+      state.stageData.s5.webNodes[2] = true;
+      state.stageData.s5.webNodes[1] = !state.stageData.s5.webNodes[1];
+      if (!state.stageData.s5.webNodes[1] && !state.stageData.s5.healthCheck) {
+        pushFeed("Alert (web-2)", "web-2 หยุดทำงาน แต่ยังไม่เปิด Health Check จึงมีคำขอโดน 502", "err");
+        triggerImpactFx("web-2 ดับ -> 502", "web-2");
+      } else if (!state.stageData.s5.webNodes[1]) {
+        pushFeed("Health Check", "ตรวจพบ web-2 ล่ม จึงตัดออกจาก Round Robin ทันที", "warn");
+        triggerShieldFx("proxy-1", "Health Check ตัด web-2");
+      }
+      saveState();
+      renderStagePage();
+      refreshVisualMonitors();
+      return;
+    }
+
+    if (stage.id === "stage-6") {
+      var s6 = state.stageData.s6;
+      if (nodeId === "proxy-1") {
+        s6.proxy1Online = !s6.proxy1Online;
+        if (!s6.proxy1Online && !s6.failoverEnabled) {
+          unlockCrash("crash-spof", "ค้นพบ SPOF: ปิด Proxy-1 เพียงจุดเดียว เว็บล่ม 100%");
+          markObjective("stage-6", "obj-6-chaos");
+          pushFeed("ผู้ใช้ (Live)", "เว็บ rank0tech.ac.th เข้าไม่ได้ทั้งระบบ (SPOF Blackout)", "err");
+          triggerImpactFx("SPOF Blackout", "proxy-1");
+        } else if (!s6.proxy1Online && s6.failoverEnabled) {
+          s6.testedFailoverKill = true;
+          pushFeed("Keepalived VIP", "Proxy-1 ดับ -> ย้าย VIP 203.0.113.10 มาที่ Proxy-2 เรียบร้อย", "accent");
+          triggerShieldFx("proxy-2", "VIP Failover -> Proxy-2");
+        }
+      } else if (nodeId.indexOf("web-") === 0) {
+        var idx = parseInt(nodeId.split("-")[1], 10) - 1;
+        s6.webNodes[idx] = !s6.webNodes[idx];
+        var alive = s6.webNodes.filter(Boolean).length;
+        pushFeed(
+          "Chaos Test (" + nodeId + ")",
+          alive > 0
+            ? "ปิด " + nodeId + " แล้วเว็บยังไม่ล่ม 100% เพราะ Health Check โยกงานไปเครื่องอื่นได้ (ยังไม่ใช่ SPOF)"
+            : "ปิดคลัสเตอร์หลังบ้านหมดทุกเครื่อง",
+          alive > 0 ? "warn" : "err"
+        );
+      }
+      saveState();
+      renderStagePage();
+      refreshVisualMonitors();
+    }
+  }
+
+  // Stepper & View Switcher
+  function renderStepper() {
+    var nav = byId("stage-stepper");
+    var mapTopBtn = byId("btn-map");
+    if (mapTopBtn) {
+      mapTopBtn.disabled = !state.disclaimerAccepted || state.preTestStatus === "pending";
+      mapTopBtn.classList.toggle("is-active", state.view === "map");
+    }
+    if (!nav) return;
+
+    var dotsHtml = DATA.stages
+      .map(function (st, idx) {
+        var prog = state.stageProgress[st.id];
+        var active = state.view === "stage" && state.currentStageIndex === idx;
+        var cls = "step-dot";
+        if (active) cls += " is-active";
+        else if (prog.status === "done") cls += " is-done";
+        else if (prog.status === "skipped") cls += " is-skipped";
+
+        return (
+          '<span class="' +
+          cls +
+          '" title="' +
+          escapeHtml("ด่าน " + st.order + ": " + st.title) +
+          '">' +
+          st.order +
+          "</span>"
+        );
+      })
+      .join("");
+
+    var doneCount = DATA.stages.filter(function (st) {
+      return isStageDoneOrSkipped(st.id);
+    }).length;
+    var labelText =
+      state.view === "stage"
+        ? "ด่าน " + (state.currentStageIndex + 1) + "/" + DATA.stages.length
+        : "ผ่าน " + doneCount + "/" + DATA.stages.length + " ด่าน";
+
+    nav.innerHTML = dotsHtml + '<span class="step-label">' + escapeHtml(labelText) + "</span>";
+  }
+
+  function stopSimulationLoop() {
+    if (simIntervalId !== null) {
+      global.clearInterval(simIntervalId);
+      simIntervalId = null;
+    }
+  }
+
+  function ensureSimulationLoop() {
+    stopSimulationLoop();
+    if (state.view !== "stage") return;
+    var stage = DATA.stages[state.currentStageIndex];
+    if (!stage || stage.id !== "stage-5") return;
+
+    simIntervalId = global.setInterval(function () {
+      if (document.hidden || state.view !== "stage") return;
+      var curr = DATA.stages[state.currentStageIndex];
+      if (!curr || curr.id !== "stage-5") {
+        stopSimulationLoop();
+        return;
+      }
+      tickStage5();
+    }, 250);
+  }
+
+  function tickStage5() {
+    var s5 = state.stageData.s5;
+    var evalRes = BROWSER.evaluate(state);
+    var svgEl = byId("topology-svg");
+    var needsStagePageRefresh = false;
+    var didProgress = false;
+
+    if (s5.lbMode === "single" && evalRes.statusCode === 503) {
+      if (unlockCrash("crash-overload", "web-1 รับโหลดเกิน 4 req/s จนพ่น 503 ทั้งที่ web-2/3 ว่างอยู่")) {
+        needsStagePageRefresh = true;
+      }
+    }
+
+    if (s5.lbMode === "round_robin" && evalRes.statusCode === 200 && s5.webNodes.every(Boolean) && !s5.botFlood) {
+      if ((s5.lbHoldMs || 0) < 8000) didProgress = true;
+      s5.lbHoldMs = Math.min(8000, (s5.lbHoldMs || 0) + 250);
+      if (s5.lbHoldMs >= 8000 && markObjective("stage-5", "obj-5-lb")) {
+        pushFeed("Cluster Monitor", "ผ่านภารกิจ 5A: Round Robin กระจายโหลดเสถียรครบ 8 วินาที", "ok");
+        needsStagePageRefresh = true;
+      }
+    }
+
+    if (
+      s5.lbMode === "round_robin" &&
+      s5.healthCheck &&
+      !s5.webNodes[1] &&
+      s5.webNodes[0] &&
+      s5.webNodes[2] &&
+      evalRes.statusCode === 200
+    ) {
+      if ((s5.hcHoldMs || 0) < 6000) didProgress = true;
+      s5.hcHoldMs = Math.min(6000, (s5.hcHoldMs || 0) + 250);
+      if (s5.hcHoldMs >= 6000 && markObjective("stage-5", "obj-5-hc")) {
+        pushFeed("Health Check", "ผ่านภารกิจ 5B: แยก web-2 ออกจากระบบอัตโนมัติครบ 6 วินาที", "ok");
+        needsStagePageRefresh = true;
+      }
+    }
+
+    if (s5.botFlood && !s5.cacheEnabled && !s5.rateLimitEnabled && evalRes.statusCode === 503) {
+      if (unlockCrash("crash-bot-cascade", "บอท 12 req/s ถล่มคลัสเตอร์จนล่ม 503 เป็นลูกโซ่")) {
+        needsStagePageRefresh = true;
+      }
+    }
+
+    if (s5.botFlood && s5.cacheEnabled && s5.rateLimitEnabled && s5.sslVerified && evalRes.statusCode === 200) {
+      if ((s5.defenseHoldMs || 0) < 3000) didProgress = true;
+      s5.defenseHoldMs = Math.min(3000, (s5.defenseHoldMs || 0) + 250);
+      if (s5.defenseHoldMs >= 3000 && markObjective("stage-5", "obj-5-defense")) {
+        pushFeed("Edge Shield", "ผ่านภารกิจ 5C: Cache + Rate Limiting + SSL Termination กันบอทสำเร็จ", "ok");
+        needsStagePageRefresh = true;
+      }
+    }
+
+    // In-place DOM patching ONLY (zero full re-renders during tick)
+    var loads = evalRes.loads || [0, 0, 0];
+    var patchMap = {};
+    [0, 1, 2].forEach(function (idx) {
+      var up = s5.webNodes[idx];
+      var l = loads[idx] || 0;
+      patchMap["web-" + (idx + 1)] = {
+        label: "web-" + (idx + 1) + " (" + (up ? l + "/4" : "ปิด") + ")",
+        status: !up ? "error" : l > 4 ? "error" : l > 3 ? "warn" : "ok",
+        bar: up ? Math.min(1, l / 4) : 0
+      };
+    });
+    TOPO.updateInPlace(svgEl, patchMap);
+
+    var m5a = byId("s5-lb-meter");
+    var l5a = byId("s5-lb-label");
+    if (m5a && l5a) {
+      var pctA = Math.round((s5.lbHoldMs / 8000) * 100);
+      m5a.setAttribute("data-pct", String(pctA));
+      m5a.style.width = pctA + "%";
+      l5a.textContent = (s5.lbHoldMs / 1000).toFixed(1) + " / 8.0 วินาที";
+    }
+
+    var m5b = byId("s5-hc-meter");
+    var l5b = byId("s5-hc-label");
+    if (m5b && l5b) {
+      var pctB = Math.round((s5.hcHoldMs / 6000) * 100);
+      m5b.style.width = pctB + "%";
+      l5b.textContent = (s5.hcHoldMs / 1000).toFixed(1) + " / 6.0 วินาที";
+    }
+
+    var m5c = byId("s5-def-meter");
+    var l5c = byId("s5-def-label");
+    if (m5c && l5c) {
+      var pctC = Math.round((s5.defenseHoldMs / 3000) * 100);
+      m5c.style.width = pctC + "%";
+      l5c.textContent = (s5.defenseHoldMs / 1000).toFixed(1) + " / 3.0 วินาที";
+    }
+
+    var uptimeEl = byId("telemetry-uptime");
+    var affEl = byId("telemetry-affected");
+    if (uptimeEl) {
+      uptimeEl.textContent = evalRes.uptimePct + "%";
+      uptimeEl.className = "telemetry-val tabular " + (evalRes.uptimePct >= 99 ? "is-ok" : evalRes.uptimePct >= 50 ? "is-warn" : "is-err");
+    }
+    if (affEl) {
+      affEl.textContent = evalRes.affectedStudents.toLocaleString() + " คน";
+    }
+
+    if (didProgress || needsStagePageRefresh) {
+      saveState();
+    }
+    if (needsStagePageRefresh) {
+      renderStagePage();
+      refreshVisualMonitors();
+    }
+  }
+
+  function setView(nextView) {
+    state.view = nextView;
+    saveState();
+    ["landing", "map", "pretest", "stage", "summary", "sandbox", "incidents"].forEach(function (v) {
+      var sec = byId("view-" + v);
+      if (sec) sec.hidden = v !== nextView;
+    });
+    stopSimulationLoop();
+    TOPO.stopAmbientFlow(byId("topology-svg"));
+    TOPO.stopAmbientFlow(byId("sandbox-topology-svg"));
+    TOPO.stopAmbientFlow(byId("incident-topology-svg"));
+    renderStepper();
+    renderXpHud();
+    renderSoundToggle();
+    scrollToTop();
+
+    if (nextView === "landing") renderLanding();
+    else if (nextView === "map") renderCampaignMap();
+    else if (nextView === "pretest") renderPreTest();
+    else if (nextView === "stage") {
+      renderStageShell();
+      ensureSimulationLoop();
+    } else if (nextView === "summary") renderSummary();
+    else if (nextView === "sandbox") renderSandbox();
+    else if (nextView === "incidents") renderIncidentsView();
+  }
+
+  function renderCampaignMap() {
+    var banner = byId("map-hud-banner");
+    var grid = byId("campaign-map-grid");
+    var rank = getRankInfo(state.xp || 0);
+    var doneCount = DATA.stages.filter(function (st) {
+      return state.stageProgress[st.id].status === "done";
+    }).length;
+    var incList = DATA.incidents || [];
+    var incSolvedCount = incList.filter(function (c) {
+      return state.incidentProgress && state.incidentProgress[c.id] && state.incidentProgress[c.id].status === "solved";
+    }).length;
+    var allDone = allStagesDoneOrSkipped();
+
+    if (banner) {
+      banner.innerHTML =
+        '<div>' +
+        '<div class="hero-eyebrow">แผนที่ภารกิจ · rank0tech.ac.th</div>' +
+        '<h2 class="map-banner-title">แผนที่ภารกิจ 6 โซน · ยศปัจจุบัน: ' +
+        escapeHtml(rank.title) +
+        " (" +
+        rank.xp +
+        " XP)</h2>" +
+        '<p class="muted-text map-banner-sub">ผ่านแล้ว ' +
+        doneCount +
+        " / " +
+        DATA.stages.length +
+        " โซน · บันทึกเว็บล่มที่พบ " +
+        state.unlockedCrashes.length +
+        " / " +
+        DATA.crashCatalog.length +
+        "</p></div>" +
+        '<div class="choice-group">' +
+        '<button type="button" class="btn btn-secondary btn-sm" id="map-btn-incidents">เคสปริศนา (' +
+        incSolvedCount +
+        "/" +
+        incList.length +
+        ")</button>" +
+        '<button type="button" class="btn btn-secondary btn-sm" id="map-btn-summary" ' +
+        (allDone ? "" : "disabled") +
+        ">สรุปผล &amp; Post-Test</button>" +
+        '<button type="button" class="btn btn-primary btn-sm" id="map-btn-sandbox" ' +
+        (allDone ? "" : "disabled") +
+        ">Chaos Sandbox อิสระ</button>" +
+        "</div>";
+
+      var incBtn = banner.querySelector("#map-btn-incidents");
+      var sumBtn = banner.querySelector("#map-btn-summary");
+      var sbBtn = banner.querySelector("#map-btn-sandbox");
+      if (incBtn) {
+        incBtn.addEventListener("click", function () {
+          SOUND.playClick();
+          state.activeIncidentId = null;
+          setView("incidents");
+        });
+      }
+      if (sumBtn) {
+        sumBtn.addEventListener("click", function () {
+          SOUND.playClick();
+          setView("summary");
+        });
+      }
+      if (sbBtn) {
+        sbBtn.addEventListener("click", function () {
+          SOUND.playClick();
+          setView("sandbox");
+        });
+      }
+    }
+
+    if (grid && grid.parentNode) {
+      var callout = byId("map-incident-callout");
+      if (!callout) {
+        callout = document.createElement("div");
+        callout.id = "map-incident-callout";
+        callout.className = "map-incident-banner";
+        grid.parentNode.appendChild(callout);
+      }
+      callout.innerHTML =
+        '<div>' +
+        '<strong>โหมดเคสปริศนา On-Call (' +
+        incSolvedCount +
+        " / " +
+        incList.length +
+        " คดี)</strong>" +
+        '<p class="muted-text">' +
+        (allDone
+          ? "ผ่านครบ 6 ด่านแล้ว ลองสวมบทผู้ดูแลระบบสืบหาสาเหตุและกู้ 5 คดีปริศนาโดยไม่บอกจุดเสียล่วงหน้า"
+          : "ฝึกสืบอาการเว็บล่มจาก Log และ Header แบบไม่บอกชั้นที่พัง (แนะนำให้ผ่านด่านหลักครบ 6 ด่านก่อน หรือเข้าทดลองได้ทันที)") +
+        "</p></div>" +
+        '<button type="button" class="btn btn-primary btn-sm" id="map-callout-inc-btn">เข้าสู่โหมดเคสปริศนา</button>';
+      callout.querySelector("#map-callout-inc-btn").addEventListener("click", function () {
+        SOUND.playClick();
+        state.activeIncidentId = null;
+        setView("incidents");
+      });
+    }
+
+    if (!grid) return;
+    grid.innerHTML = DATA.stages
+      .map(function (st, idx) {
+        var prog = state.stageProgress[st.id];
+        var allowed = canOpenStage(idx);
+        var isDone = prog.status === "done";
+        var isSkipped = prog.status === "skipped";
+        var cls = "zone-card";
+        var statusTxt = "ล็อกอยู่";
+        if (isDone) {
+          cls += " is-done";
+          statusTxt = "เคลียร์แล้ว";
+        } else if (isSkipped) {
+          cls += " is-done";
+          statusTxt = "ข้ามพื้นฐาน";
+        } else if (allowed) {
+          cls += " is-active";
+          statusTxt = "เปิดให้เล่น";
+        } else {
+          cls += " is-locked";
+        }
+
+        var doneObj = countObjectivesDone(st);
+        var crashesHit = (st.crashIds || []).filter(function (cid) {
+          return state.unlockedCrashes.indexOf(cid) !== -1;
+        }).length;
+
+        return (
+          '<div class="' +
+          cls +
+          '">' +
+          '<div>' +
+          '<div class="zone-card-head">' +
+          '<span class="zone-index-num">' +
+          ("0" + st.order) +
+          "</span>" +
+          '<span class="zone-tag">' +
+          escapeHtml(st.zoneTag || "Zone " + st.order) +
+          "</span>" +
+          '<span class="zone-status-pill">' +
+          statusTxt +
+          "</span></div>" +
+          "<h3>" +
+          escapeHtml(st.zoneTitle || st.title) +
+          "</h3>" +
+          '<p class="muted-text">' +
+          escapeHtml(st.title) +
+          "</p></div>" +
+          '<div>' +
+          '<div class="zone-meta">' +
+          "<span>ภารกิจ " +
+          doneObj +
+          "/" +
+          st.objectives.length +
+          "</span>" +
+          "<span>บันทึก " +
+          crashesHit +
+          "/" +
+          (st.crashIds ? st.crashIds.length : 1) +
+          "</span></div>" +
+          '<button type="button" class="btn ' +
+          (allowed ? (isDone ? "btn-secondary" : "btn-primary") : "btn-ghost") +
+          ' btn-sm" data-map-stage="' +
+          idx +
+          '" ' +
+          (allowed ? "" : "disabled") +
+          ">" +
+          (isDone ? "เข้าไปทบทวน / ซ้อมเพิ่ม" : allowed ? "เข้าโซนนี้" : "ผ่านโซนก่อนหน้าก่อน") +
+          "</button></div></div>"
+        );
+      })
+      .join("");
+
+    grid.querySelectorAll("[data-map-stage]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var idx = parseInt(btn.getAttribute("data-map-stage"), 10);
+        if (!canOpenStage(idx)) return;
+        SOUND.playClick();
+        openStage(idx, 0);
+      });
+    });
+  }
+
+  function openStage(stageIdx, subPageIdx) {
+    if (!canOpenStage(stageIdx)) return;
+    state.currentStageIndex = stageIdx;
+    state.activeSubPage = typeof subPageIdx === "number" ? subPageIdx : 0;
+    var stage = DATA.stages[stageIdx];
+    if (state.stageProgress[stage.id].status === "not_started") {
+      state.stageProgress[stage.id].status = "in_progress";
+    }
+    setView("stage");
+  }
+
+  // Landing & Pretest
+  function renderLanding() {
+    var chk = byId("chk-disclaimer");
+    var preBtn = byId("btn-start-pretest");
+    var mapBtn = byId("btn-open-map");
+    var resBtn = byId("btn-resume-game");
+
+    if (chk) chk.checked = !!state.disclaimerAccepted;
+
+    var isPrePending = state.preTestStatus === "pending";
+    if (preBtn) {
+      preBtn.hidden = !isPrePending;
+      preBtn.disabled = !state.disclaimerAccepted;
+    }
+    if (mapBtn) {
+      mapBtn.hidden = isPrePending;
+      mapBtn.disabled = !state.disclaimerAccepted;
+    }
+
+    var hasProgress =
+      state.unlockedCrashes.length > 0 ||
+      state.currentStageIndex > 0 ||
+      countObjectivesDone(DATA.stages[0]) > 0 ||
+      DATA.stages.some(function (st) {
+        return state.stageProgress[st.id].status === "done";
+      });
+    if (resBtn) {
+      resBtn.hidden = isPrePending || !hasProgress || !state.disclaimerAccepted;
+    }
+  }
+
+  function renderQuizCard(q, answerStore, onAnswerCallback) {
+    var order = getShuffledOrder(q.id, q.choices.length);
+    var pickedOrig = answerStore[q.id];
+    var isAnswered = typeof pickedOrig === "number";
+    var draftOrig = !isAnswered ? pendingQuizChoices[q.id] : undefined;
+    var hasDraft = !isAnswered && typeof draftOrig === "number";
+    var draftDisplayNum = hasDraft ? order.indexOf(draftOrig) + 1 : 0;
+
+    var optsHtml = order
+      .map(function (origIdx, displayIdx) {
+        var cls = "quiz-opt";
+        var isSelected = !isAnswered && draftOrig === origIdx;
+        if (isAnswered) {
+          if (origIdx === q.correctIndex) cls += " is-correct";
+          else if (origIdx === pickedOrig) cls += " is-wrong";
+        } else if (isSelected) {
+          cls += " is-selected";
+        }
+        return (
+          '<button type="button" class="' +
+          cls +
+          '" data-orig-idx="' +
+          origIdx +
+          '" data-display-num="' +
+          (displayIdx + 1) +
+          '" ' +
+          (isAnswered ? "disabled" : 'aria-pressed="' + (isSelected ? "true" : "false") + '"') +
+          ">" +
+          (displayIdx + 1) +
+          ". " +
+          escapeHtml(q.choices[origIdx]) +
+          "</button>"
+        );
+      })
+      .join("");
+
+    var confirmHtml = !isAnswered
+      ? '<div class="quiz-confirm-row">' +
+        '<span class="quiz-draft-hint">' +
+        (hasDraft && draftDisplayNum > 0
+          ? "เลือกข้อ " + draftDisplayNum + " แล้ว · ตอบได้ครั้งเดียวเมื่อยืนยัน"
+          : "ยังไม่ได้เลือกคำตอบ") +
+        "</span>" +
+        '<button type="button" class="btn btn-primary btn-sm quiz-confirm-btn"' +
+        (hasDraft ? "" : " disabled") +
+        ">ยืนยันคำตอบ</button>" +
+        "</div>"
+      : "";
+
+    var expHtml =
+      isAnswered && q.explanation
+        ? '<div class="quiz-exp">' +
+          (pickedOrig === q.correctIndex ? "ถูกต้อง: " : "คำอธิบาย: ") +
+          escapeHtml(q.explanation) +
+          "</div>"
+        : "";
+
+    var wrap = document.createElement("div");
+    wrap.className = "quiz-card";
+    wrap.innerHTML =
+      '<div class="quiz-q">' +
+      escapeHtml(q.question) +
+      '</div><div class="quiz-options">' +
+      optsHtml +
+      "</div>" +
+      confirmHtml +
+      expHtml;
+
+    if (!isAnswered) {
+      wrap.querySelectorAll(".quiz-opt").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var chosen = parseInt(btn.getAttribute("data-orig-idx"), 10);
+          var dispNum = btn.getAttribute("data-display-num");
+          pendingQuizChoices[q.id] = chosen;
+          SOUND.playClick();
+          wrap.querySelectorAll(".quiz-opt").forEach(function (other) {
+            var sel = other === btn;
+            other.classList.toggle("is-selected", sel);
+            other.setAttribute("aria-pressed", sel ? "true" : "false");
+          });
+          var hintEl = wrap.querySelector(".quiz-draft-hint");
+          if (hintEl) {
+            hintEl.textContent = "เลือกข้อ " + dispNum + " แล้ว · ตอบได้ครั้งเดียวเมื่อยืนยัน";
+          }
+          var cBtn = wrap.querySelector(".quiz-confirm-btn");
+          if (cBtn) cBtn.disabled = false;
+        });
+      });
+
+      var confirmBtn = wrap.querySelector(".quiz-confirm-btn");
+      if (confirmBtn) {
+        confirmBtn.addEventListener("click", function () {
+          var chosen = pendingQuizChoices[q.id];
+          if (typeof chosen !== "number") return;
+          delete pendingQuizChoices[q.id];
+          onAnswerCallback(q.id, chosen);
+        });
+      }
+    }
+    return wrap;
+  }
+
+  function renderPreTest() {
+    var promptEl = byId("pretest-prompt");
+    var bodyEl = byId("pretest-body");
+    var mount = byId("pretest-questions");
+    var resEl = byId("pretest-result");
+    var skipBtn = byId("btn-pretest-skip");
+    var contBtn = byId("btn-pretest-continue");
+
+    var isPrompt = state.preTestStatus === "pending";
+    if (promptEl) promptEl.hidden = !isPrompt;
+    if (bodyEl) bodyEl.hidden = isPrompt;
+    if (isPrompt || !mount) return;
+
+    mount.innerHTML = "";
+    DATA.preTest.forEach(function (q) {
+      mount.appendChild(
+        renderQuizCard(q, state.preTestAnswers, function (qId, chosen) {
+          if (typeof state.preTestAnswers[qId] === "number") return;
+          state.preTestAnswers[qId] = chosen;
+          if (chosen === q.correctIndex) {
+            SOUND.playQuizRight();
+          } else {
+            SOUND.playQuizWrong();
+          }
+          saveState();
+          renderPreTest();
+        })
+      );
+    });
+
+    var doneAll = DATA.preTest.every(function (q) {
+      return typeof state.preTestAnswers[q.id] === "number";
+    });
+    if (doneAll && state.preTestStatus !== "done") {
+      state.preTestStatus = "done";
+      saveState();
+      renderStepper();
+    }
+    if (resEl && contBtn) {
+      if (doneAll) {
+        var score = DATA.preTest.filter(function (q) {
+          return state.preTestAnswers[q.id] === q.correctIndex;
+        }).length;
+        resEl.hidden = false;
+        resEl.textContent = "ผลคะแนนก่อนเรียน: " + score + " / " + DATA.preTest.length + " ข้อ · ไปเลือกด่านที่แผนที่ภารกิจได้เลย";
+        if (skipBtn) skipBtn.hidden = true;
+        contBtn.hidden = false;
+      } else {
+        resEl.hidden = true;
+        if (skipBtn) skipBtn.hidden = false;
+        contBtn.hidden = true;
+      }
+    }
+  }
+
+  // Stage Rendering
+  function renderStageShell() {
+    var stage = DATA.stages[state.currentStageIndex] || DATA.stages[0];
+    clampActiveSubPage(stage);
+
+    byId("topology-stage-label").textContent = "ด่าน " + stage.order + " / " + DATA.stages.length;
+    byId("stage-badge").textContent = stage.badge;
+    byId("stage-title").textContent = stage.title;
+
+    var skipBtn = byId("btn-skip-stage");
+    if (skipBtn) {
+      skipBtn.hidden = !stage.skippable || state.stageProgress[stage.id].status === "done";
+    }
+
+    renderMonitorTabs();
+    renderStagePage();
+    refreshVisualMonitors();
+  }
+
+  function renderMonitorTabs() {
+    var tabB = byId("tab-monitor-browser");
+    var tabF = byId("tab-monitor-feed");
+    var mB = byId("mini-browser-mount");
+    var mF = byId("campus-feed-mount");
+    var isBrowser = state.monitorTab !== "feed";
+    if (tabB) {
+      tabB.classList.toggle("is-active", isBrowser);
+      tabB.setAttribute("aria-selected", String(isBrowser));
+    }
+    if (tabF) {
+      tabF.classList.toggle("is-active", !isBrowser);
+      tabF.setAttribute("aria-selected", String(!isBrowser));
+    }
+    if (mB) mB.hidden = !isBrowser;
+    if (mF) mF.hidden = isBrowser;
+  }
+
+  function renderSubstepPills(stage) {
+    var mount = byId("stage-substeps");
+    if (!mount) return;
+
+    mount.innerHTML = stage.subPages
+      .map(function (sp, idx) {
+        var active = state.activeSubPage === idx;
+        var allowed = canEnterSubPage(stage, idx);
+        var objs = getSubPageObjectives(stage, sp.id);
+        var doneStep = objs.length > 0 && subPageObjectivesDone(stage, sp);
+        var cls = "substep-pill";
+        if (active) cls += " is-active";
+        else if (doneStep) cls += " is-done";
+
+        var titleAttr = !allowed
+          ? sp.kind === "quiz"
+            ? 'title="ทำภารกิจให้ครบก่อน" '
+            : 'title="ทำภารกิจขั้นตอนก่อนหน้าให้ครบก่อน" '
+          : "";
+
+        return (
+          '<button type="button" class="' +
+          cls +
+          '" data-sub-idx="' +
+          idx +
+          '" ' +
+          (allowed ? "" : "disabled " + titleAttr) +
+          ">" +
+          escapeHtml(sp.label) +
+          "</button>"
+        );
+      })
+      .join("");
+
+    mount.querySelectorAll("[data-sub-idx]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var idx = parseInt(btn.getAttribute("data-sub-idx"), 10);
+        if (!canEnterSubPage(stage, idx)) return;
+        state.activeSubPage = idx;
+        saveState();
+        scrollToTop();
+        renderStagePage();
+        refreshVisualMonitors();
+      });
+    });
+  }
+
+  function renderObjectivesHtml(stage) {
+    var done = (state.stageProgress[stage.id] && state.stageProgress[stage.id].objectives) || {};
+    return (
+      '<div class="obj-list">' +
+      stage.objectives
+        .map(function (o) {
+          var ok = !!done[o.id];
+          var tag = o.act === "sabotage" ? '<span class="obj-act-tag is-sabotage">พัง</span>' : '<span class="obj-act-tag is-repair">กู้</span>';
+          return (
+            '<div class="obj-item' +
+            (ok ? " is-done" : "") +
+            '">' +
+            (ok ? CHECK_SVG : "<span>·</span>") +
+            tag +
+            "<span>" +
+            escapeHtml(o.label) +
+            "</span></div>"
+          );
+        })
+        .join("") +
+      "</div>"
+    );
+  }
+
+  function renderCurrentMissionHtml(stage, sub) {
+    var objs = getSubPageObjectives(stage, sub.id);
+    var done = (state.stageProgress[stage.id] && state.stageProgress[stage.id].objectives) || {};
+    var doneCount = objs.filter(function (o) {
+      return !!done[o.id];
+    }).length;
+    var allDone = objs.length > 0 && doneCount === objs.length;
+
+    var itemsHtml = objs
+      .map(function (o) {
+        var ok = !!done[o.id];
+        var tag =
+          o.act === "sabotage"
+            ? '<span class="obj-act-tag is-sabotage">พัง</span>'
+            : '<span class="obj-act-tag is-repair">กู้</span>';
+        return (
+          '<div class="obj-item' +
+          (ok ? " is-done" : "") +
+          '">' +
+          (ok ? CHECK_SVG : "<span>·</span>") +
+          tag +
+          "<span>" +
+          escapeHtml(o.label) +
+          "</span></div>"
+        );
+      })
+      .join("");
+
+    var listBlock =
+      objs.length > 0
+        ? '<div class="mission-head"><span>สิ่งที่ต้องทำในหน้านี้ (' +
+          doneCount +
+          "/" +
+          objs.length +
+          ")</span></div>" +
+          '<div class="obj-list">' +
+          itemsHtml +
+          "</div>" +
+          (allDone
+            ? '<div class="mission-done-note">' + "ผ่านภารกิจหน้านี้แล้ว กด 'หน้าถัดไป' ด้านล่างได้เลย" + "</div>"
+            : "")
+        : "";
+
+    return (
+      '<div class="mission-box">' +
+      '<div class="mission-lead">' +
+      escapeHtml(sub.lead || "") +
+      "</div>" +
+      listBlock +
+      "</div>"
+    );
+  }
+
+  function renderPreviousObjectivesHtml(stage, activeIdx) {
+    var prevObjs = [];
+    for (var i = 0; i < activeIdx; i++) {
+      getSubPageObjectives(stage, stage.subPages[i].id).forEach(function (o) {
+        prevObjs.push(o);
+      });
+    }
+    if (prevObjs.length === 0) return "";
+    var done = (state.stageProgress[stage.id] && state.stageProgress[stage.id].objectives) || {};
+    var doneCount = prevObjs.filter(function (o) {
+      return !!done[o.id];
+    }).length;
+    var allDone = doneCount === prevObjs.length;
+    var rows = prevObjs
+      .map(function (o) {
+        var ok = !!done[o.id];
+        var tag =
+          o.act === "sabotage"
+            ? '<span class="obj-act-tag is-sabotage">พัง</span>'
+            : '<span class="obj-act-tag is-repair">กู้</span>';
+        return (
+          '<div class="obj-item' +
+          (ok ? " is-done" : "") +
+          '">' +
+          (ok ? CHECK_SVG : "<span>·</span>") +
+          tag +
+          "<span>" +
+          escapeHtml(o.label) +
+          "</span></div>"
+        );
+      })
+      .join("");
+
+    return (
+      '<details class="prev-obj-details"' +
+      (allDone ? "" : " open") +
+      ">" +
+      "<summary>ภารกิจที่ผ่านมา: ผ่านแล้ว " +
+      doneCount +
+      "/" +
+      prevObjs.length +
+      "</summary>" +
+      '<div class="obj-list">' +
+      rows +
+      "</div></details>"
+    );
+  }
+
+  function renderHintArea(stage, sub) {
+    var row = byId("hint-row");
+    var btn = byId("btn-hint");
+    var nudge = byId("hint-nudge");
+    var box = byId("hint-box");
+    if (!row || !btn || !box) return;
+
+    if (!sub.showHint || !sub.hints || sub.hints.length === 0) {
+      row.hidden = true;
+      return;
+    }
+
+    row.hidden = false;
+    var prog = state.stageProgress[stage.id];
+    var hKey = stage.id + ":" + sub.id;
+    var shown = Math.min(sub.hints.length, (prog.hintIndex && prog.hintIndex[hKey]) || 0);
+    btn.textContent = "ขอคำใบ้ (" + shown + "/" + sub.hints.length + ")";
+    btn.disabled = shown >= sub.hints.length;
+
+    var shouldNudge = (prog.failCount || 0) >= 2 && shown < sub.hints.length;
+    btn.classList.toggle("is-nudge", shouldNudge);
+    if (nudge) nudge.hidden = !shouldNudge;
+
+    if (shown > 0) {
+      box.hidden = false;
+      box.innerHTML = sub.hints
+        .slice(0, shown)
+        .map(function (h) {
+          return "<div>" + escapeHtml(h) + "</div>";
+        })
+        .join("");
+    } else {
+      box.hidden = true;
+      box.innerHTML = "";
+    }
+  }
+
+  function renderFooterNav(stage) {
+    var prevBtn = byId("btn-sub-prev");
+    var nextBtn = byId("btn-sub-next");
+    var ctr = byId("substep-counter");
+    var total = stage.subPages.length;
+    var curr = state.activeSubPage;
+
+    if (ctr) ctr.textContent = curr + 1 + " / " + total;
+    if (prevBtn) prevBtn.disabled = curr === 0;
+
+    if (!nextBtn) return;
+    var currSub = stage.subPages[curr];
+    var nextSub = stage.subPages[curr + 1];
+
+    if (nextSub) {
+      if (!canEnterSubPage(stage, curr + 1)) {
+        if (nextSub.kind === "quiz") {
+          nextBtn.textContent =
+            "ทำภารกิจให้ครบก่อน (" + countObjectivesDone(stage) + "/" + stage.objectives.length + ")";
+        } else {
+          var currObjs = getSubPageObjectives(stage, currSub.id);
+          var doneMap = (state.stageProgress[stage.id] && state.stageProgress[stage.id].objectives) || {};
+          var currDone = currObjs.filter(function (o) {
+            return !!doneMap[o.id];
+          }).length;
+          nextBtn.textContent = "ทำภารกิจหน้านี้ให้ครบก่อน (" + currDone + "/" + currObjs.length + ")";
+        }
+        nextBtn.disabled = true;
+      } else {
+        nextBtn.textContent = "หน้าถัดไป";
+        nextBtn.disabled = false;
+      }
+      return;
+    }
+
+    // Last page (Quiz)
+    var prog = state.stageProgress[stage.id];
+    var ready = prog.status === "skipped" || (objectivesDone(stage) && allStageQuizAnswered(stage));
+    if (currSub.kind === "quiz") {
+      nextBtn.textContent = state.currentStageIndex === DATA.stages.length - 1 ? "ไปหน้าสรุปผล" : "ไปด่านถัดไป";
+      nextBtn.disabled = !ready;
+    }
+  }
+
+  function renderReflectBody(stage, sub, body) {
+    var prog = state.stageProgress[stage.id] || { objectives: {} };
+    var discoveries = stage.discoveries || [];
+
+    var discHtml = discoveries
+      .map(function (d) {
+        var unlocked = !!prog.objectives[d.triggerObjId];
+        return (
+          '<div class="discovery-card ' +
+          (unlocked ? "is-unlocked" : "is-locked") +
+          '">' +
+          '<div class="discovery-title">' +
+          escapeHtml(unlocked ? d.title : "บันทึกการทดลอง (รอปลดล็อก)") +
+          "</div>" +
+          '<div class="muted-text">' +
+          escapeHtml(unlocked ? d.insight : "ทำภารกิจก่อนหน้าให้ครบเพื่อปลดล็อกข้อสรุปจากการลงมือทำ") +
+          "</div></div>"
+        );
+      })
+      .join("");
+
+    body.innerHTML =
+      '<div class="lead-box">' +
+      escapeHtml(sub.lead) +
+      "</div>" +
+      '<div class="discovery-list">' +
+      discHtml +
+      "</div>" +
+      '<div class="concept-cards">' +
+      (sub.cards || [])
+        .map(function (c) {
+          return '<div class="concept-card"><h4>' + escapeHtml(c.title) + "</h4><p>" + escapeHtml(c.body) + "</p></div>";
+        })
+        .join("") +
+      "</div>" +
+      '<div class="metaphor-card">' +
+      escapeHtml(stage.metaphor) +
+      "</div>" +
+      renderObjectivesHtml(stage);
+  }
+
+  function appendInquiryAndScaffold(stage, sub, body) {
+    var reflectSub = (stage.subPages || []).filter(function (sp) {
+      return sp.kind === "reflect";
+    })[0];
+    if (reflectSub && Array.isArray(reflectSub.cards) && reflectSub.cards.length > 0) {
+      var det = document.createElement("details");
+      det.className = "scaffold-details";
+      det.innerHTML =
+        "<summary>คลังความรู้เสริม (เปิดดูเมื่ออยากทบทวนระหว่างลอง)</summary>" +
+        '<div class="concept-cards">' +
+        reflectSub.cards
+          .map(function (c) {
+            return '<div class="concept-card"><h4>' + escapeHtml(c.title) + "</h4><p>" + escapeHtml(c.body) + "</p></div>";
+          })
+          .join("") +
+        "</div>";
+      body.appendChild(det);
+    }
+  }
+
+  function renderStagePage() {
+    var stage = DATA.stages[state.currentStageIndex] || DATA.stages[0];
+    clampActiveSubPage(stage);
+
+    renderStepper();
+    renderSubstepPills(stage);
+
+    var sub = stage.subPages[state.activeSubPage];
+    var body = byId("stage-page-content");
+    if (!body) return;
+    body.innerHTML = "";
+
+    if (sub.kind === "reflect" || sub.kind === "concept") {
+      renderReflectBody(stage, sub, body);
+    } else if (sub.kind === "quiz") {
+      renderStageQuiz(stage, body);
+    } else {
+      body.innerHTML = renderCurrentMissionHtml(stage, sub);
+      if (stage.id === "stage-1") renderStage1Body(stage, sub, body);
+      else if (stage.id === "stage-2") renderStage2Body(stage, sub, body);
+      else if (stage.id === "stage-3") renderStage3Body(stage, sub, body);
+      else if (stage.id === "stage-4") renderStage4Body(stage, sub, body);
+      else if (stage.id === "stage-5") renderStage5Body(stage, sub, body);
+      else if (stage.id === "stage-6") renderStage6Body(stage, sub, body);
+
+      var prevHtml = renderPreviousObjectivesHtml(stage, state.activeSubPage);
+      if (prevHtml) {
+        var prevWrap = document.createElement("div");
+        prevWrap.innerHTML = prevHtml;
+        body.appendChild(prevWrap);
+      }
+      appendInquiryAndScaffold(stage, sub, body);
+    }
+
+    renderHintArea(stage, sub);
+    renderFooterNav(stage);
+  }
+
+  function renderStageQuiz(stage, body) {
+    var list = document.createElement("div");
+    list.className = "quiz-list";
+    var prog = state.stageProgress[stage.id];
+
+    stage.quiz.questions.forEach(function (q) {
+      list.appendChild(
+        renderQuizCard(q, prog.quizAnswers, function (qId, chosen) {
+          if (typeof prog.quizAnswers[qId] === "number") return;
+          prog.quizAnswers[qId] = chosen;
+          if (chosen === q.correctIndex) {
+            var qXp = (DATA.progression && DATA.progression.xpRewards && DATA.progression.xpRewards.quizCorrect) || 20;
+            SOUND.playQuizRight();
+            awardXp("quiz:" + qId, qXp, "+" + qXp + " XP · ตอบถูก", "ok");
+          } else {
+            SOUND.playQuizWrong();
+          }
+          if (objectivesDone(stage) && allStageQuizAnswered(stage)) {
+            if (prog.status !== "done") {
+              prog.status = "done";
+              var clearXp = (DATA.progression && DATA.progression.xpRewards && DATA.progression.xpRewards.stageClear) || 60;
+              SOUND.playStageClear();
+              awardXp("clear:" + stage.id, clearXp, "+" + clearXp + " XP · ผ่านด่าน " + stage.order, "accent");
+              showToast("ผ่านด่านที่ " + stage.order + " สมบูรณ์", stage.title, "ok");
+            }
+          }
+          saveState();
+          renderStagePage();
+        })
+      );
+    });
+    body.appendChild(list);
+  }
+
+  // Reusable Terminal Renderer with Duolingo-style Composable Token Builder
+  function mountTerminal(container, stageId, logsArray, tokenConfig, onRunCommand) {
+    var box = document.createElement("div");
+    box.className = "terminal-box";
+
+    var outHtml = logsArray
+      .slice(-12)
+      .map(function (entry) {
+        var cls = "term-line";
+        if (entry.kind === "cmd") cls += " is-cmd";
+        else if (entry.kind === "err") cls += " is-err";
+        else if (entry.kind === "ok") cls += " is-ok";
+        else if (entry.kind === "warn") cls += " is-warn";
+        return '<div class="' + cls + '">' + escapeHtml(entry.text) + "</div>";
+      })
+      .join("");
+
+    var groups =
+      tokenConfig && Array.isArray(tokenConfig.groups)
+        ? tokenConfig.groups
+        : [{ label: "คำสั่ง", kind: "cmd", tokens: Array.isArray(tokenConfig) ? tokenConfig : [] }];
+    var isCompact = !!(tokenConfig && tokenConfig.compact);
+
+    var groupsHtml = groups
+      .map(function (g) {
+        var btns = (g.tokens || [])
+          .map(function (tok) {
+            return (
+              '<button type="button" class="cmd-token-btn is-' +
+              escapeHtml(g.kind || "cmd") +
+              '" data-token="' +
+              escapeHtml(tok) +
+              '" data-token-kind="' +
+              escapeHtml(g.kind || "cmd") +
+              '">' +
+              escapeHtml(tok) +
+              "</button>"
+            );
+          })
+          .join("");
+        return (
+          '<div class="cmd-token-group">' +
+          '<span class="cmd-group-label">' +
+          escapeHtml(g.label || "") +
+          ":</span>" +
+          btns +
+          "</div>"
+        );
+      })
+      .join("");
+
+    var builder = document.createElement("div");
+    builder.className = "cmd-builder" + (isCompact ? " is-compact" : "");
+    builder.innerHTML =
+      '<div class="cmd-builder-head">' +
+      "<span>ประกอบคำสั่ง (กดเลือกทีละชิ้น หรือพิมพ์เองด้านล่าง)</span>" +
+      '<div class="cmd-builder-actions">' +
+      '<button type="button" class="btn btn-ghost btn-xs cmd-undo-btn">ลบชิ้นล่าสุด</button>' +
+      '<button type="button" class="btn btn-ghost btn-xs cmd-clear-btn">ล้างช่อง</button>' +
+      "</div></div>" +
+      groupsHtml;
+
+    box.innerHTML =
+      '<div class="terminal-output" id="term-out-' +
+      stageId +
+      '">' +
+      outHtml +
+      "</div>" +
+      '<div class="terminal-input-row">' +
+      '<span class="term-prompt">$</span>' +
+      '<input type="text" class="term-input" id="term-input-' +
+      stageId +
+      '" placeholder="กดเลือกชิ้นคำสั่งด้านบน หรือพิมพ์เอง แล้วกด Enter" autocomplete="off">' +
+      '<button type="button" class="btn btn-primary btn-xs" id="term-run-' +
+      stageId +
+      '">รัน</button>' +
+      "</div>";
+
+    container.appendChild(builder);
+    container.appendChild(box);
+
+    var outEl = box.querySelector("#term-out-" + stageId);
+    if (outEl) outEl.scrollTop = outEl.scrollHeight;
+
+    var inp = box.querySelector("#term-input-" + stageId);
+    var runBtn = box.querySelector("#term-run-" + stageId);
+    var inputRow = box.querySelector(".terminal-input-row");
+
+    function syncDraftState() {
+      pendingTerminalDrafts[stageId] = inp.value;
+      if (inputRow && inputRow.classList) {
+        inputRow.classList.toggle("has-draft", !!inp.value.trim());
+      }
+    }
+
+    if (pendingTerminalDrafts[stageId]) {
+      inp.value = pendingTerminalDrafts[stageId];
+      syncDraftState();
+    }
+
+    inp.addEventListener("input", syncDraftState);
+
+    function submit() {
+      var val = inp.value.trim();
+      if (!val) return;
+      terminalHistory.unshift(val);
+      historyCursor = -1;
+      inp.value = "";
+      pendingTerminalDrafts[stageId] = "";
+      syncDraftState();
+      onRunCommand(val);
+    }
+
+    runBtn.addEventListener("click", submit);
+    inp.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submit();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (historyCursor + 1 < terminalHistory.length) {
+          historyCursor += 1;
+          inp.value = terminalHistory[historyCursor];
+          syncDraftState();
+        }
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (historyCursor > 0) {
+          historyCursor -= 1;
+          inp.value = terminalHistory[historyCursor];
+        } else {
+          historyCursor = -1;
+          inp.value = "";
+        }
+        syncDraftState();
+      }
+    });
+
+    builder.querySelectorAll(".cmd-token-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var tok = btn.getAttribute("data-token") || "";
+        var kind = btn.getAttribute("data-token-kind") || "cmd";
+        inp.value = appendTerminalToken(inp.value, tok, kind);
+        syncDraftState();
+        SOUND.playClick();
+        if (typeof inp.focus === "function") inp.focus();
+      });
+    });
+
+    var undoBtn = builder.querySelector(".cmd-undo-btn");
+    if (undoBtn) {
+      undoBtn.addEventListener("click", function () {
+        inp.value = popLastTerminalToken(inp.value);
+        syncDraftState();
+        SOUND.playClick();
+        if (typeof inp.focus === "function") inp.focus();
+      });
+    }
+
+    var clearBtn = builder.querySelector(".cmd-clear-btn");
+    if (clearBtn) {
+      clearBtn.addEventListener("click", function () {
+        inp.value = "";
+        syncDraftState();
+        SOUND.playClick();
+        if (typeof inp.focus === "function") inp.focus();
+      });
+    }
+  }
+
+  function handleTerminalCommand(stageId, rawCmd) {
+    var trimmed = rawCmd.trim();
+    var lower = trimmed.toLowerCase();
+    var tokens = trimmed.split(/\s+/);
+    var verb = (tokens[0] || "").toLowerCase();
+    var logs =
+      stageId === "stage-1"
+        ? state.stageData.s1.terminalLogs
+        : stageId === "stage-2"
+          ? state.stageData.s2.terminalLogs
+          : state.stageData.s6.terminalLogs;
+
+    logs.push({ text: "$ " + trimmed, kind: "cmd" });
+
+    if (verb === "clear") {
+      logs.length = 0;
+      saveState();
+      renderStagePage();
+      return;
+    }
+
+    if (verb === "help") {
+      var helpText =
+        stageId === "stage-1"
+          ? "คำสั่งที่ใช้ได้: dns <ip> (203.0.113.99 หรือ 203.0.113.10), nslookup <domain>, dig <domain>, ping <domain>, curl <url>, clear"
+          : stageId === "stage-2"
+            ? "คำสั่งที่ใช้ได้: curl <url> (เช่น / , /old-service , /secret-page), ping <domain>, clear"
+            : "คำสั่งที่ใช้ได้: curl <url>, ping <domain>, clear";
+      logs.push({
+        text: helpText,
+        kind: "info"
+      });
+      saveState();
+      renderStagePage();
+      return;
+    }
+
+    // DNS A-Record simulation shortcut
+    if (verb === "dns" && stageId === "stage-1") {
+      var target = tokens[1] || "";
+      if (target === "203.0.113.99" || target === "broken") {
+        state.stageData.s1.dnsIp = "203.0.113.99";
+        logs.push({ text: "แก้ DNS A-Record rank0tech.ac.th -> 203.0.113.99 เรียบร้อย", kind: "warn" });
+        pushFeed("DNS Zone", "มีการแก้ A-Record ของ rank0tech.ac.th ไปที่ 203.0.113.99", "warn");
+      } else if (target === "203.0.113.10" || target === "fix") {
+        state.stageData.s1.dnsIp = "203.0.113.10";
+        logs.push({ text: "กู้คืน DNS A-Record rank0tech.ac.th -> 203.0.113.10 เรียบร้อย", kind: "ok" });
+        pushFeed("DNS Zone", "กู้ A-Record กลับมาที่ Proxy-1 (203.0.113.10) แล้ว", "ok");
+      } else {
+        logs.push({ text: "ระบุไอพีจำลองเป็น 203.0.113.99 หรือ 203.0.113.10", kind: "err" });
+        incrementFail(stageId);
+      }
+      saveState();
+      renderStagePage();
+      refreshVisualMonitors();
+      return;
+    }
+
+    if (["nslookup", "dig", "ping", "curl"].indexOf(verb) === -1) {
+      logs.push({ text: "ไม่รู้จักคำสั่ง '" + verb + "' พิมพ์ help เพื่อดูรายการคำสั่ง", kind: "err" });
+      incrementFail(stageId);
+      saveState();
+      renderStagePage();
+      return;
+    }
+
+    if (tokens.length < 2) {
+      logs.push({ text: "กรุณาระบุโดเมนหรือ URL เช่น " + verb + " rank0tech.ac.th", kind: "err" });
+      incrementFail(stageId);
+      saveState();
+      renderStagePage();
+      return;
+    }
+
+    var lastToken = tokens[tokens.length - 1];
+    var host = hostOf(lastToken);
+    if (ALLOWED_HOSTS.indexOf(host) === -1) {
+      logs.push({ text: DATA.gameMeta.ethicsWarning, kind: "err" });
+      SOUND.playQuizWrong();
+      incrementFail(stageId);
+      saveState();
+      renderStagePage();
+      return;
+    }
+
+    var svgEl = byId("topology-svg");
+    var capEl = byId("topology-caption");
+    var model = buildTopologyModelForCurrent();
+
+    if (stageId === "stage-1") {
+      var dnsIp = state.stageData.s1.dnsIp;
+      if (verb === "nslookup" || verb === "dig") {
+        logs.push({
+          text: "Server: 198.51.100.53 | Name: rank0tech.ac.th -> Address: " + dnsIp,
+          kind: dnsIp === "203.0.113.10" ? "ok" : "warn"
+        });
+        SOUND.playPacket();
+        markObjective("stage-1", "obj-1-nslookup");
+        TOPO.animatePacket(svgEl, model, ["client", "dns"], "accent", capEl, "กำลังถาม DNS Server...");
+      } else {
+        // ping or curl
+        if (dnsIp !== "203.0.113.10") {
+          logs.push({ text: "curl/ping " + dnsIp + ": Connection refused (เครื่องร้างไม่มีเว็บเปิดอยู่)", kind: "err" });
+          unlockCrash("crash-dns", "ยิงไปที่ 203.0.113.99 แล้วเชื่อมต่อไม่สำเร็จ (DNS ชี้ผิด)");
+          markObjective("stage-1", "obj-1-crash");
+          triggerImpactFx("Connection Refused", "broken-ip");
+          TOPO.animatePacket(svgEl, model, ["client", "broken-ip"], "error", capEl, "ส่งคำขอไปผิดเครื่อง 203.0.113.99");
+        } else {
+          logs.push({ text: verb.toUpperCase() + " -> 203.0.113.10: 200 OK (ใช้เวลา 12 ms)", kind: "ok" });
+          SOUND.playPacket();
+          markObjective("stage-1", "obj-1-fix");
+          pushFeed("ผู้ใช้", "เข้าเว็บ rank0tech.ac.th ได้ตามปกติแล้ว", "ok");
+          triggerShieldFx("proxy-1", "200 OK via Proxy-1");
+          TOPO.animatePacket(svgEl, model, ["client", "proxy-1"], "ok", capEl, "เชื่อมต่อ Proxy-1 (203.0.113.10) สำเร็จ");
+        }
+      }
+      saveState();
+      renderStagePage();
+      refreshVisualMonitors();
+      return;
+    }
+
+    if (stageId === "stage-2") {
+      var path = verb === "curl" ? pathOfUrl(lastToken) : "/";
+      state.browserPath = path;
+      var mainUp = state.stageData.s2.mainWebOnline !== false;
+
+      if (path === "/old-service" || (!mainUp && path === "/")) {
+        logs.push({ text: "HTTP/1.1 502 Bad Gateway (บริการปลายทางปิดทำงาน)", kind: "err" });
+        unlockCrash("crash-http", "คำขอไปยัง " + path + " เจอ 502 Bad Gateway");
+        markObjective("stage-2", "obj-2-crash");
+        markObjective("stage-2", "obj-2-502");
+        triggerImpactFx("502 Bad Gateway", "offline-node");
+        TOPO.animatePacket(svgEl, model, ["client", "proxy-1", "offline-node"], "error", capEl, "502 Bad Gateway บน " + path);
+      } else if (path === "/secret-page") {
+        logs.push({ text: "HTTP/1.1 404 Not Found (ไม่พบเส้นทาง " + path + ")", kind: "warn" });
+        SOUND.playPacket();
+        markObjective("stage-2", "obj-2-404");
+        TOPO.animatePacket(svgEl, model, ["client", "proxy-1", "main-web"], "warn", capEl, "404 Not Found: เซิร์ฟเวอร์ปกติแต่ไม่มีหน้านี้");
+      } else {
+        logs.push({ text: "HTTP/1.1 200 OK (main-web:3000 ตอบกลับปกติ)", kind: "ok" });
+        SOUND.playPacket();
+        markObjective("stage-2", "obj-2-200");
+        triggerShieldFx("main-web", "200 OK (:3000)");
+        TOPO.animatePacket(svgEl, model, ["client", "proxy-1", "main-web"], "ok", capEl, "200 OK จาก main-web:3000");
+      }
+      saveState();
+      renderStagePage();
+      refreshVisualMonitors();
+      return;
+    }
+
+    if (stageId === "stage-6") {
+      var s6 = state.stageData.s6;
+      var res6 = BROWSER.evaluate(state);
+      if (res6.statusCode === 200) {
+        var viaP2 = !s6.proxy1Online && s6.failoverEnabled;
+        logs.push({ text: "HTTP/1.1 200 OK (" + res6.servedBy + ")", kind: "ok" });
+        SOUND.playPacket();
+        if (s6.proxy1Online) {
+          markObjective("stage-6", "obj-6-baseline");
+        }
+        if (viaP2 && s6.testedFailoverKill) {
+          markObjective("stage-6", "obj-6-failover");
+          pushFeed("SRE Team", "ยืนยัน VIP 203.0.113.10 สลับมาที่ Proxy-2 และ curl ได้ 200 OK", "ok");
+          triggerShieldFx("proxy-2", "Failover 200 OK");
+        }
+        TOPO.animatePacket(
+          svgEl,
+          model,
+          ["client", "dns", viaP2 ? "proxy-2" : "proxy-1", "web-1"],
+          "ok",
+          capEl,
+          "200 OK ผ่าน " + (viaP2 ? "Proxy-2 (Failover VIP)" : "Proxy-1")
+        );
+      } else {
+        logs.push({ text: "ERR_CONNECTION_REFUSED: Proxy-1 ดับและไม่มี Failover (SPOF Blackout)", kind: "err" });
+        var done6 = (state.stageProgress["stage-6"] && state.stageProgress["stage-6"].objectives) || {};
+        if (!s6.proxy1Online && !done6["obj-6-baseline"]) {
+          logs.push({
+            text: "คำแนะนำ: กด 'คืนค่าทุกโหนดออนไลน์' หรือ 'รีเซ็ตด่านนี้' เพื่อยิงเช็ก Baseline ตอนปกติก่อน",
+            kind: "warn"
+          });
+        }
+        triggerImpactFx("SPOF Blackout", "proxy-1");
+        TOPO.animatePacket(svgEl, model, ["client", "dns", "proxy-1"], "error", capEl, "การเชื่อมต่อล้มเหลว 100% ที่ Proxy-1");
+      }
+      saveState();
+      renderStagePage();
+      refreshVisualMonitors();
+    }
+  }
+
+  // Stage 1 Body
+  function renderStage1Body(stage, sub, body) {
+    var ctrl = document.createElement("div");
+    ctrl.className = "ctrl-card";
+    var isBroken = state.stageData.s1.dnsIp === "203.0.113.99";
+    var done1 = (state.stageProgress[stage.id] && state.stageProgress[stage.id].objectives) || {};
+
+    ctrl.innerHTML =
+      '<div class="ctrl-row">' +
+      '<span class="ctrl-label">DNS A-Record ของ rank0tech.ac.th: <code>' +
+      escapeHtml(state.stageData.s1.dnsIp) +
+      "</code></span>" +
+      '<span class="muted-text">203.0.113.10 = Proxy-1 · 203.0.113.99 = เครื่องร้าง</span>' +
+      "</div>";
+    body.appendChild(ctrl);
+
+    if (sub.id === "sabotage" && isBroken && !done1["obj-1-crash"]) {
+      var note1 = document.createElement("div");
+      note1.className = "notice-banner is-warn";
+      note1.textContent = "เปลี่ยน DNS เป็น 203.0.113.99 แล้ว ลองพิมพ์ curl http://rank0tech.ac.th หรือกดรีเฟรชที่มินิเบราว์เซอร์เพื่อบันทึกอาการล่ม";
+      body.appendChild(note1);
+    }
+
+    var tokenCfg1 =
+      sub.id === "sabotage"
+        ? {
+            groups: [
+              { label: "คำสั่ง", kind: "cmd", tokens: ["dns", "curl", "help", "clear"] },
+              { label: "โดเมน / IP", kind: "arg", tokens: ["203.0.113.99", "203.0.113.10", "http://rank0tech.ac.th"] }
+            ]
+          }
+        : {
+            groups: [
+              { label: "คำสั่ง", kind: "cmd", tokens: ["nslookup", "dig", "dns", "curl", "ping", "help"] },
+              {
+                label: "โดเมน / IP",
+                kind: "arg",
+                tokens: ["rank0tech.ac.th", "203.0.113.10", "203.0.113.99", "http://rank0tech.ac.th"]
+              }
+            ]
+          };
+
+    mountTerminal(body, "stage-1", state.stageData.s1.terminalLogs, tokenCfg1, function (cmd) {
+      handleTerminalCommand("stage-1", cmd);
+    });
+  }
+
+  // Stage 2 Body
+  function renderStage2Body(stage, sub, body) {
+    var mUp = state.stageData.s2.mainWebOnline !== false;
+    var done2 = (state.stageProgress[stage.id] && state.stageProgress[stage.id].objectives) || {};
+    var ctrl = document.createElement("div");
+    ctrl.className = "ctrl-card";
+    ctrl.innerHTML =
+      '<div class="ctrl-row">' +
+      '<span class="ctrl-label">สถานะบริการ main-web (10.0.1.11:3000): <strong>' +
+      (mUp ? "เปิดทำงาน" : "ปิดทำงาน") +
+      "</strong></span>" +
+      '<button type="button" class="btn btn-sm ' +
+      (mUp ? "btn-danger" : "btn-primary") +
+      '" id="s2-toggle-main">' +
+      (mUp ? "ปิด main-web (:3000) ชั่วคราว" : "เปิด main-web (:3000) กลับมา") +
+      "</button></div>";
+    body.appendChild(ctrl);
+
+    ctrl.querySelector("#s2-toggle-main").addEventListener("click", function () {
+      state.stageData.s2.mainWebOnline = !mUp;
+      pushFeed("Port Control", state.stageData.s2.mainWebOnline ? "เปิด main-web (:3000) แล้ว" : "ปิด main-web (:3000) พอร์ตหยุดตอบสนอง", state.stageData.s2.mainWebOnline ? "ok" : "warn");
+      saveState();
+      renderStagePage();
+      refreshVisualMonitors();
+    });
+
+    if (sub.id === "sabotage" && !mUp && !done2["obj-2-crash"]) {
+      var note2 = document.createElement("div");
+      note2.className = "notice-banner is-warn";
+      note2.textContent = "ปิดพอร์ต main-web แล้ว พิมพ์ curl http://rank0tech.ac.th ในเทอร์มินัล หรือกดรีเฟรชที่มินิเบราว์เซอร์เพื่อบันทึกอาการ 502";
+      body.appendChild(note2);
+    }
+
+    var tokenCfg2 = {
+      groups: [
+        { label: "คำสั่ง", kind: "cmd", tokens: ["curl", "ping", "help", "clear"] },
+        { label: "URL", kind: "arg", tokens: ["http://rank0tech.ac.th"] },
+        { label: "พาธ", kind: "path", tokens: ["/", "/old-service", "/secret-page"] }
+      ]
+    };
+
+    mountTerminal(body, "stage-2", state.stageData.s2.terminalLogs, tokenCfg2, function (cmd) {
+      handleTerminalCommand("stage-2", cmd);
+    });
+  }
+
+  // Stage 3 Body
+  function renderStage3Body(stage, sub, body) {
+    var s3 = state.stageData.s3;
+    var done3 = (state.stageProgress[stage.id] && state.stageProgress[stage.id].objectives) || {};
+
+    if (sub.id === "placement") {
+      var card = document.createElement("div");
+      card.className = "ctrl-card";
+      card.innerHTML =
+        '<div class="ctrl-row">' +
+        '<span class="ctrl-label">ลองยิงตรงตอนยังไม่มี Reverse Proxy กั้น (10.0.1.11:3000 เปิดโล่ง)</span>' +
+        '<button type="button" class="btn btn-sm btn-danger" id="s3-direct-attack">ยิงตรงเข้า IP หลังบ้าน (10.0.1.11:3000)</button>' +
+        "</div>" +
+        '<div class="ctrl-row">' +
+        '<span class="ctrl-label">1. ช่องฝั่งผู้ใช้ (Client Side):</span>' +
+        '<select class="select-ctrl" id="s3-client-sel">' +
+        '<option value="none">ยังไม่ได้เลือก</option>' +
+        '<option value="forward">Forward Proxy</option>' +
+        '<option value="reverse">Reverse Proxy</option>' +
+        "</select></div>" +
+        '<div class="ctrl-row">' +
+        '<span class="ctrl-label">2. ช่องหน้ากลุ่มเซิร์ฟเวอร์ (Uni Side):</span>' +
+        '<select class="select-ctrl" id="s3-server-sel">' +
+        '<option value="none">ยังไม่ได้เลือก</option>' +
+        '<option value="forward">Forward Proxy</option>' +
+        '<option value="reverse">Reverse Proxy</option>' +
+        "</select></div>";
+      body.appendChild(card);
+
+      var cSel = card.querySelector("#s3-client-sel");
+      var sSel = card.querySelector("#s3-server-sel");
+      cSel.value = s3.clientSlot || "none";
+      sSel.value = s3.serverSlot || "none";
+
+      card.querySelector("#s3-direct-attack").addEventListener("click", function () {
+        if (s3.serverSlot !== "reverse") {
+          s3.directAttackExposed = true;
+          unlockCrash("crash-exposed", "บอทยิงตรงเข้า 10.0.1.11:3000 เพราะยังไม่มี Reverse Proxy กั้น");
+          triggerImpactFx("503 Origin โดนยิงตรง", "main-web");
+        } else {
+          s3.directAttackExposed = false;
+          pushFeed("Reverse Proxy", "ป้องกันการยิงตรงเข้า Origin เรียบร้อย พอร์ตภายในถูกซ่อนไว้", "ok");
+          triggerShieldFx("rev", "Reverse Proxy ป้องกันสำเร็จ");
+        }
+        saveState();
+        renderStagePage();
+        refreshVisualMonitors();
+      });
+
+      cSel.addEventListener("change", function () {
+        s3.clientSlot = cSel.value;
+        if (cSel.value === "forward") {
+          markObjective("stage-3", "obj-3-client");
+        } else if (cSel.value === "reverse") {
+          incrementFail("stage-3");
+        }
+        saveState();
+        renderStagePage();
+        refreshVisualMonitors();
+      });
+
+      sSel.addEventListener("change", function () {
+        s3.serverSlot = sSel.value;
+        if (sSel.value === "reverse") {
+          s3.directAttackExposed = false;
+          markObjective("stage-3", "obj-3-server");
+          pushFeed("Reverse Proxy", "วาง Reverse Proxy กั้นหน้าหลังบ้านเรียบร้อย", "ok");
+        } else if (sSel.value === "forward") {
+          incrementFail("stage-3");
+        }
+        saveState();
+        renderStagePage();
+        refreshVisualMonitors();
+      });
+
+      if (s3.serverSlot === "reverse" && state.unlockedCrashes.indexOf("crash-exposed") === -1) {
+        var note3 = document.createElement("div");
+        note3.className = "notice-banner is-warn";
+        note3.textContent = "วาง Reverse Proxy แล้ว แต่ยังไม่ได้ลองยิงตรงเข้า IP จริง ลองเปลี่ยนช่องที่ 2 กลับเป็น 'ยังไม่ได้เลือก' แล้วกดปุ่มยิงตรงเพื่อเก็บอาการ (ไม่เสียคะแนน)";
+        body.appendChild(note3);
+      }
+    } else if (sub.id === "matching") {
+      var list = document.createElement("div");
+      list.className = "matching-grid";
+      var cards = sub.cards || [];
+      var checked = !!s3.matchingChecked;
+      cards.forEach(function (item) {
+        var chosen = s3.matchingAnswers[item.id];
+        var isOk = checked && chosen === item.expected;
+        var isWrong = checked && typeof chosen === "string" && chosen !== item.expected;
+        var row = document.createElement("div");
+        row.className = "match-card" + (isOk ? " is-correct" : isWrong ? " is-wrong" : "");
+        row.innerHTML =
+          "<span>" +
+          escapeHtml(item.title) +
+          "</span>" +
+          '<div class="choice-group">' +
+          '<button type="button" class="btn btn-xs ' +
+          (chosen === "forward" ? (checked ? (isOk ? "btn-primary" : "btn-danger") : "btn-primary is-selected") : "btn-ghost") +
+          '" data-pick="forward">Forward</button>' +
+          '<button type="button" class="btn btn-xs ' +
+          (chosen === "reverse" ? (checked ? (isOk ? "btn-primary" : "btn-danger") : "btn-primary is-selected") : "btn-ghost") +
+          '" data-pick="reverse">Reverse</button>' +
+          "</div>";
+
+        row.querySelectorAll("[data-pick]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var pick = b.getAttribute("data-pick");
+            s3.matchingAnswers[item.id] = pick;
+            s3.matchingChecked = false;
+            SOUND.playClick();
+            saveState();
+            renderStagePage();
+          });
+        });
+        list.appendChild(row);
+      });
+      body.appendChild(list);
+
+      var pickedCount = cards.filter(function (c) {
+        return typeof s3.matchingAnswers[c.id] === "string";
+      }).length;
+      var allPicked = cards.length > 0 && pickedCount === cards.length;
+      var checkWrap = document.createElement("div");
+      checkWrap.className = "quiz-confirm-row";
+      checkWrap.innerHTML =
+        '<span class="quiz-draft-hint">เลือกแล้ว ' +
+        pickedCount +
+        " / " +
+        cards.length +
+        " ข้อ</span>" +
+        '<button type="button" class="btn btn-primary btn-sm" id="s3-check-match"' +
+        (allPicked ? "" : " disabled") +
+        ">" +
+        (done3["obj-3-match"] ? "ผ่านครบทั้ง " + cards.length + " ข้อแล้ว" : "ตรวจคำตอบ") +
+        "</button>";
+      body.appendChild(checkWrap);
+
+      checkWrap.querySelector("#s3-check-match").addEventListener("click", function () {
+        if (!allPicked) return;
+        s3.matchingChecked = true;
+        var allGood = cards.every(function (c) {
+          return s3.matchingAnswers[c.id] === c.expected;
+        });
+        if (allGood) {
+          markObjective("stage-3", "obj-3-match");
+          pushFeed("Proxy Match", "จำแนกบทบาท Forward และ Reverse Proxy ครบทั้ง 4 สถานการณ์แล้ว", "ok");
+        } else {
+          incrementFail("stage-3");
+          SOUND.playQuizWrong();
+        }
+        saveState();
+        renderStagePage();
+      });
+
+      if (checked) {
+        var wrongCount = cards.filter(function (c) {
+          return s3.matchingAnswers[c.id] !== c.expected;
+        }).length;
+        var matchBanner = document.createElement("div");
+        matchBanner.className = "notice-banner " + (wrongCount === 0 ? "is-ok" : "is-err");
+        matchBanner.textContent =
+          wrongCount === 0
+            ? "ถูกต้องครบทั้ง " + cards.length + " ข้อแล้ว ไปหน้าถัดไปได้เลย"
+            : "ยังมีข้อที่ไม่ตรงอีก " + wrongCount + " ข้อ ลองเลือกใหม่แล้วกดตรวจคำตอบอีกครั้ง";
+        body.appendChild(matchBanner);
+      }
+    }
+  }
+
+  // Stage 4 Body
+  function renderStage4Body(stage, sub, body) {
+    var s4 = state.stageData.s4;
+    var done4 = (state.stageProgress[stage.id] && state.stageProgress[stage.id].objectives) || {};
+
+    if (sub.id === "nginx") {
+      var card = document.createElement("div");
+      card.className = "ctrl-card";
+      card.innerHTML =
+        '<div class="ctrl-row"><span class="ctrl-label">บริการภายในที่มี: <code>main-web:3000</code> · <code>library-svc:4000</code> · <code>register-svc:5000</code> · <code>offline-node:9999</code></span></div>' +
+        '<label class="ctrl-label" for="s4-nginx-editor">แก้ไขไฟล์ <code>/etc/nginx/conf.d/rank0tech.conf</code>:</label>' +
+        '<textarea id="s4-nginx-editor" class="code-editor" rows="13" spellcheck="false" aria-label="แก้ไขไฟล์ nginx.conf"></textarea>' +
+        '<div class="ctrl-row">' +
+        '<button type="button" class="btn btn-primary btn-sm" id="s4-reload">Reload Nginx &amp; ทดสอบ Routing</button>' +
+        '<button type="button" class="btn btn-ghost btn-xs" id="s4-break-again">คืนค่าเริ่มต้น (502)</button>' +
+        "</div>";
+      body.appendChild(card);
+
+      var editorEl = card.querySelector("#s4-nginx-editor");
+      editorEl.value = typeof s4.configText === "string" ? s4.configText : DEFAULT_NGINX_CONF;
+      editorEl.addEventListener("input", function () {
+        s4.configText = editorEl.value;
+        s4.lastReloadError = false;
+        saveState();
+      });
+
+      card.querySelector("#s4-break-again").addEventListener("click", function () {
+        s4.configText = DEFAULT_NGINX_CONF;
+        s4.draftRoutes = { library: "library-svc:4000", register: "offline-node:9999" };
+        s4.appliedRoutes = Object.assign({}, s4.draftRoutes);
+        s4.lastReloadError = false;
+        state.browserPath = "/register";
+        unlockCrash("crash-502", "ชี้ /register ไป offline-node:9999 แล้วพ่น 502 Bad Gateway");
+        markObjective("stage-4", "obj-4-crash");
+        s4.lastReloadMsg = "502 Bad Gateway บน /register เพราะปลายทางคือ offline-node:9999";
+        saveState();
+        renderStagePage();
+        refreshVisualMonitors();
+      });
+
+      card.querySelector("#s4-reload").addEventListener("click", function () {
+        var parsed = parseNginxConfig(s4.configText);
+        if (parsed.error) {
+          incrementFail("stage-4");
+          SOUND.playQuizWrong();
+          s4.lastReloadError = true;
+          s4.lastReloadMsg = parsed.error;
+          saveState();
+          renderStagePage();
+          return;
+        }
+
+        s4.lastReloadError = false;
+        s4.draftRoutes = { library: parsed.library, register: parsed.register };
+        s4.appliedRoutes = Object.assign({}, s4.draftRoutes);
+        var libOk = s4.appliedRoutes.library === "library-svc:4000";
+        var regOk = s4.appliedRoutes.register === "register-svc:5000";
+
+        if (s4.appliedRoutes.library === "offline-node:9999" || s4.appliedRoutes.register === "offline-node:9999") {
+          state.browserPath = s4.appliedRoutes.register === "offline-node:9999" ? "/register" : "/library";
+          unlockCrash("crash-502", "Reload Nginx แล้วเจอ 502 Bad Gateway เพราะมีเส้นทางชี้โหนดตาย");
+          markObjective("stage-4", "obj-4-crash");
+          triggerImpactFx("502 Bad Gateway", "offline-node");
+          s4.lastReloadMsg = "พบ 502 Bad Gateway: โปรดแก้ proxy_pass ให้ตรงบริการ 4000 และ 5000";
+        } else if (libOk && regOk) {
+          state.browserPath = "/register";
+          markObjective("stage-4", "obj-4-config");
+          pushFeed("Nginx", "Reload สำเร็จ: /library -> 4000 และ /register -> 5000 ตอบ 200 OK", "ok");
+          triggerShieldFx("proxy-1", "Routing 200 OK");
+          s4.lastReloadMsg = "ตั้งค่าครบทุกเส้นทางแล้ว: ทดสอบทั้ง /library และ /register ได้ 200 OK";
+        } else {
+          incrementFail("stage-4");
+          SOUND.playQuizWrong();
+          state.browserPath = !regOk ? "/register" : "/library";
+          s4.lastReloadMsg = "คำเตือน: ยังส่งเส้นทางผิดบริการ (เช่น 4000 ชนกันทั้งสองช่อง)";
+        }
+        saveState();
+        renderStagePage();
+        refreshVisualMonitors();
+      });
+
+      if (done4["obj-4-config"] && !done4["obj-4-crash"]) {
+        var note4 = document.createElement("div");
+        note4.className = "notice-banner is-warn";
+        note4.textContent = "แก้เส้นทาง 200 OK สำเร็จแล้ว แต่ยังไม่ได้ทดสอบ 502 Bad Gateway กด 'คืนค่าเริ่มต้น (502)' เพื่อสังเกตอาการแล้วค่อยแก้กลับได้";
+        body.appendChild(note4);
+      }
+
+      if (s4.lastReloadMsg) {
+        var banner = document.createElement("div");
+        banner.className =
+          "notice-banner " +
+          (s4.lastReloadError
+            ? "is-err"
+            : s4.appliedRoutes.library === "library-svc:4000" && s4.appliedRoutes.register === "register-svc:5000"
+              ? "is-ok"
+              : "is-warn");
+        banner.textContent = s4.lastReloadMsg;
+        body.appendChild(banner);
+      }
+    } else if (sub.id === "xff") {
+      var xffCard = document.createElement("div");
+      xffCard.className = "ctrl-card";
+      xffCard.innerHTML =
+        '<div class="ctrl-row">' +
+        '<span class="ctrl-label">1. เปิด Rate Limiting ที่หลังบ้าน (กันยิงถี่เกิน 20 req/min ต่อ IP):</span>' +
+        '<button type="button" class="btn btn-sm ' +
+        (s4.rateLimitEnabled ? "btn-danger" : "btn-secondary") +
+        '" id="s4-toggle-rl">' +
+        (s4.rateLimitEnabled ? "Rate Limit: เปิดอยู่" : "เปิด Rate Limit + ยิงทดสอบ") +
+        "</button></div>" +
+        '<div class="ctrl-row"><span class="ctrl-label">2. พิมพ์คำสั่งส่งต่อ IP จริงในบล็อก <code>location /</code>:</span><span class="mono">' +
+        (s4.xffEnabled ? "X-Forwarded-For: เปิดใช้งาน" : "X-Forwarded-For: ยังไม่ตั้งค่า") +
+        "</span></div>" +
+        '<div class="code-snippet-box">' +
+        '<div class="code-line">location / {</div>' +
+        '<div class="code-line code-indent">proxy_pass http://main-web:3000;</div>' +
+        '<div class="code-input-row">' +
+        '<input type="text" id="s4-xff-input" class="code-input" placeholder="กดเลือกชิ้นคำสั่งด้านล่าง หรือพิมพ์เอง" autocomplete="off" aria-label="พิมพ์คำสั่งส่งต่อ IP จริง">' +
+        "</div>" +
+        '<div class="code-line">}</div>' +
+        "</div>" +
+        '<div class="cmd-builder is-compact" id="s4-xff-builder">' +
+        '<div class="cmd-builder-head"><span>ประกอบคำสั่ง XFF (กดเลือกแล้วกด Reload Nginx)</span>' +
+        '<div class="cmd-builder-actions">' +
+        '<button type="button" class="btn btn-ghost btn-xs" id="s4-xff-undo">ลบชิ้นล่าสุด</button>' +
+        '<button type="button" class="btn btn-ghost btn-xs" id="s4-xff-reset-input">ล้างช่อง</button>' +
+        "</div></div>" +
+        '<div class="cmd-token-group"><span class="cmd-group-label">คำสั่ง:</span>' +
+        '<button type="button" class="cmd-token-btn is-cmd" data-xff-tok="proxy_set_header" data-xff-kind="cmd">proxy_set_header</button>' +
+        '<button type="button" class="cmd-token-btn is-cmd" data-xff-tok="proxy_pass" data-xff-kind="cmd">proxy_pass</button>' +
+        "</div>" +
+        '<div class="cmd-token-group"><span class="cmd-group-label">Header:</span>' +
+        '<button type="button" class="cmd-token-btn is-flag" data-xff-tok="X-Forwarded-For" data-xff-kind="flag">X-Forwarded-For</button>' +
+        '<button type="button" class="cmd-token-btn is-flag" data-xff-tok="Host" data-xff-kind="flag">Host</button>' +
+        "</div>" +
+        '<div class="cmd-token-group"><span class="cmd-group-label">ตัวแปร &amp; ปิดท้าย:</span>' +
+        '<button type="button" class="cmd-token-btn is-arg" data-xff-tok="$proxy_add_x_forwarded_for" data-xff-kind="arg">$proxy_add_x_forwarded_for</button>' +
+        '<button type="button" class="cmd-token-btn is-arg" data-xff-tok="$remote_addr" data-xff-kind="arg">$remote_addr</button>' +
+        '<button type="button" class="cmd-token-btn is-semi" data-xff-tok=";" data-xff-kind="semi">;</button>' +
+        "</div></div>" +
+        '<div class="ctrl-row">' +
+        '<div class="choice-group">' +
+        '<button type="button" class="btn btn-sm btn-primary" id="s4-xff-apply">Reload Nginx</button>' +
+        (s4.xffEnabled ? '<button type="button" class="btn btn-sm btn-ghost" id="s4-xff-clear">ปิด XFF</button>' : "") +
+        "</div></div>";
+      body.appendChild(xffCard);
+
+      var xffInp = xffCard.querySelector("#s4-xff-input");
+      xffInp.value = s4.xffDraft || "";
+      xffInp.addEventListener("input", function () {
+        s4.xffDraft = xffInp.value;
+        s4.xffError = "";
+        saveState();
+      });
+
+      xffCard.querySelectorAll("[data-xff-tok]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var tok = btn.getAttribute("data-xff-tok") || "";
+          var kind = btn.getAttribute("data-xff-kind") || "cmd";
+          xffInp.value = appendTerminalToken(xffInp.value, tok, kind);
+          s4.xffDraft = xffInp.value;
+          s4.xffError = "";
+          SOUND.playClick();
+          saveState();
+          if (typeof xffInp.focus === "function") xffInp.focus();
+        });
+      });
+
+      xffCard.querySelector("#s4-xff-undo").addEventListener("click", function () {
+        xffInp.value = popLastTerminalToken(xffInp.value);
+        s4.xffDraft = xffInp.value;
+        s4.xffError = "";
+        SOUND.playClick();
+        saveState();
+        if (typeof xffInp.focus === "function") xffInp.focus();
+      });
+
+      xffCard.querySelector("#s4-xff-reset-input").addEventListener("click", function () {
+        xffInp.value = "";
+        s4.xffDraft = "";
+        s4.xffError = "";
+        SOUND.playClick();
+        saveState();
+        if (typeof xffInp.focus === "function") xffInp.focus();
+      });
+
+      function applyXffDirective() {
+        var resX = parseXffDirective(s4.xffDraft);
+        if (resX.empty) {
+          s4.xffEnabled = false;
+          s4.xffError = "";
+        } else if (resX.valid) {
+          s4.xffEnabled = true;
+          s4.xffError = "";
+          if (s4.rateLimitEnabled) {
+            pushFeed("X-Forwarded-For", "ส่งต่อไอพีจริงของผู้ใช้แล้ว ปลดแบน 429 และบล็อกเฉพาะบอท", "ok");
+            triggerShieldFx("proxy-1", "ปลดแบน 429 สำเร็จ");
+            if (s4.lastTestedSelfBan) {
+              markObjective("stage-4", "obj-4-xff");
+            }
+          } else {
+            pushFeed("Nginx", "บันทึกคำสั่ง X-Forwarded-For แล้ว", "ok");
+          }
+        } else {
+          s4.xffEnabled = false;
+          s4.xffError = resX.error;
+          incrementFail("stage-4");
+          SOUND.playQuizWrong();
+        }
+        saveState();
+        renderStagePage();
+        refreshVisualMonitors();
+      }
+
+      xffInp.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          applyXffDirective();
+        }
+      });
+
+      xffCard.querySelector("#s4-xff-apply").addEventListener("click", applyXffDirective);
+
+      var clearBtn = xffCard.querySelector("#s4-xff-clear");
+      if (clearBtn) {
+        clearBtn.addEventListener("click", function () {
+          s4.xffEnabled = false;
+          s4.xffDraft = "";
+          s4.xffError = "";
+          saveState();
+          renderStagePage();
+          refreshVisualMonitors();
+        });
+      }
+
+      xffCard.querySelector("#s4-toggle-rl").addEventListener("click", function () {
+        s4.rateLimitEnabled = !s4.rateLimitEnabled;
+        if (s4.rateLimitEnabled && !s4.xffEnabled) {
+          s4.lastTestedSelfBan = true;
+          unlockCrash("crash-xff-ban", "ผู้ใช้ทั้งหมดติด 429 เพราะหลังบ้านแบนไอพี Proxy (10.0.1.2)");
+        }
+        if (s4.rateLimitEnabled && s4.xffEnabled && s4.lastTestedSelfBan) {
+          markObjective("stage-4", "obj-4-xff");
+        }
+        saveState();
+        renderStagePage();
+        refreshVisualMonitors();
+      });
+
+      if (s4.xffError) {
+        var xffErrBanner = document.createElement("div");
+        xffErrBanner.className = "notice-banner is-err";
+        xffErrBanner.textContent = s4.xffError;
+        body.appendChild(xffErrBanner);
+      }
+
+      var xffNote = document.createElement("div");
+      xffNote.className =
+        "notice-banner " +
+        (s4.rateLimitEnabled && !s4.xffEnabled
+          ? "is-err"
+          : s4.rateLimitEnabled && s4.xffEnabled && s4.lastTestedSelfBan
+            ? "is-ok"
+            : s4.rateLimitEnabled && s4.xffEnabled
+              ? "is-warn"
+              : "");
+      xffNote.textContent =
+        s4.rateLimitEnabled && !s4.xffEnabled
+          ? "429 Proxy Self-Ban: หลังบ้านเห็นทุกคำขอเป็น 10.0.1.2 (Nginx Proxy) ตัวเดียวจึงแบนหมดทุกคน"
+          : s4.rateLimitEnabled && s4.xffEnabled && s4.lastTestedSelfBan
+            ? "สำเร็จ: ผู้ใช้ผ่านได้ปกติ 200 OK และระบบแยกบล็อกเฉพาะไอพีบอท"
+            : s4.rateLimitEnabled && s4.xffEnabled
+              ? "ลองกดปิด XFF ชั่วคราวก่อนเพื่อสังเกตเหตุ 429 Proxy Self-Ban แล้วค่อยพิมพ์คำสั่งกลับเข้าไป"
+              : "กดเปิด Rate Limit ขณะที่ X-Forwarded-For ยังไม่ตั้งค่า เพื่อสังเกตอาการ 429 Proxy Self-Ban";
+      body.appendChild(xffNote);
+    }
+  }
+
+  // Stage 5 Body
+  function renderStage5Body(stage, sub, body) {
+    var s5 = state.stageData.s5;
+    var done5 = (state.stageProgress[stage.id] && state.stageProgress[stage.id].objectives) || {};
+
+    if (sub.id === "lb") {
+      var cardA = document.createElement("div");
+      cardA.className = "ctrl-card";
+      var pctA = Math.round(((s5.lbHoldMs || 0) / 8000) * 100);
+      cardA.innerHTML =
+        '<div class="ctrl-row"><span class="ctrl-label">โหมด Load Balancing:</span>' +
+        '<div class="choice-group">' +
+        '<button type="button" class="btn btn-sm ' +
+        (s5.lbMode === "single" ? "btn-danger" : "btn-ghost") +
+        '" id="s5-mode-single">Single Backend (คอขวด 503)</button>' +
+        '<button type="button" class="btn btn-sm ' +
+        (s5.lbMode === "round_robin" ? "btn-primary" : "btn-secondary") +
+        '" id="s5-mode-rr">Round Robin (3 เครื่อง)</button>' +
+        "</div></div>" +
+        '<div class="ctrl-row"><span class="ctrl-label">ประคองระบบปกติ (200 OK):</span><span class="mono" id="s5-lb-label">' +
+        ((s5.lbHoldMs || 0) / 1000).toFixed(1) +
+        " / 8.0 วินาที</span></div>" +
+        '<div class="hold-meter"><div class="hold-fill" id="s5-lb-meter"></div></div>';
+      body.appendChild(cardA);
+      cardA.querySelector("#s5-lb-meter").style.width = pctA + "%";
+
+      var note5a = document.createElement("div");
+      note5a.className = "notice-banner " + (done5["obj-5-lb"] ? "is-ok" : s5.lbMode === "round_robin" ? "is-ok" : "is-warn");
+      note5a.textContent = done5["obj-5-lb"]
+        ? "ผ่านขั้นตอน 5A แล้ว กด 'หน้าถัดไป' เพื่อไปตั้ง Health Check ต่อได้เลย"
+        : s5.lbMode !== "round_robin"
+          ? "ตอนนี้ทราฟฟิกกระจุกอยู่ที่ web-1 กด 'Round Robin (3 เครื่อง)' เพื่อเริ่มนับเวลา 8 วินาที"
+          : !s5.webNodes.every(Boolean) || s5.botFlood
+            ? "กด 'Round Robin (3 เครื่อง)' อีกครั้งเพื่อเปิดครบทั้ง 3 เครื่องและหยุดบอทก่อนนับเวลา"
+            : "กำลังกระจายโหลด 2 req/s ต่อเครื่อง รอแถบประคองระบบครบ 8 วินาที";
+      body.appendChild(note5a);
+
+      cardA.querySelector("#s5-mode-single").addEventListener("click", function () {
+        s5.lbMode = "single";
+        s5.botFlood = false;
+        saveState();
+        renderStagePage();
+        refreshVisualMonitors();
+      });
+      cardA.querySelector("#s5-mode-rr").addEventListener("click", function () {
+        s5.lbMode = "round_robin";
+        s5.botFlood = false;
+        s5.webNodes = [true, true, true];
+        saveState();
+        renderStagePage();
+        refreshVisualMonitors();
+      });
+    } else if (sub.id === "hc") {
+      var cardB = document.createElement("div");
+      cardB.className = "ctrl-card";
+      var pctB = Math.round(((s5.hcHoldMs || 0) / 6000) * 100);
+      var w2Up = s5.webNodes[1];
+      cardB.innerHTML =
+        '<div class="ctrl-row"><span class="ctrl-label">Health Check:</span>' +
+        '<button type="button" class="btn btn-sm ' +
+        (s5.healthCheck ? "btn-primary" : "btn-secondary") +
+        '" id="s5-hc-toggle">' +
+        (s5.healthCheck ? "Health Check: เปิดอยู่" : "เปิด Health Check") +
+        "</button></div>" +
+        '<div class="ctrl-row"><span class="ctrl-label">สถานะ web-2 (คลิกบน SVG ได้เช่นกัน):</span>' +
+        '<button type="button" class="btn btn-sm ' +
+        (!w2Up ? "btn-danger" : "btn-ghost") +
+        '" id="s5-kill-w2">' +
+        (w2Up ? "จำลอง web-2 ล่ม" : "web-2 ล่มอยู่ (กดเพื่อเปิดคืน)") +
+        "</button></div>" +
+        '<div class="ctrl-row"><span class="ctrl-label">ประคองเว็บ 200 OK ขณะ web-2 ดับ:</span><span class="mono" id="s5-hc-label">' +
+        ((s5.hcHoldMs || 0) / 1000).toFixed(1) +
+        " / 6.0 วินาที</span></div>" +
+        '<div class="hold-meter"><div class="hold-fill" id="s5-hc-meter"></div></div>';
+      body.appendChild(cardB);
+      cardB.querySelector("#s5-hc-meter").style.width = pctB + "%";
+
+      var note5b = document.createElement("div");
+      note5b.className =
+        "notice-banner " + (done5["obj-5-hc"] || (s5.healthCheck && !w2Up) ? "is-ok" : "is-warn");
+      note5b.textContent = done5["obj-5-hc"]
+        ? "ผ่านขั้นตอน 5B แล้ว กด 'หน้าถัดไป' เพื่อไปรับมือ Bot Flood ต่อได้เลย"
+        : !s5.healthCheck && w2Up
+          ? "1) กด 'เปิด Health Check' จากนั้น 2) กด 'จำลอง web-2 ล่ม' แล้วรอนับครบ 6 วินาที"
+          : !s5.healthCheck && !w2Up
+            ? "ตอนนี้ web-2 ล่มแล้ว แต่ Health Check ยังปิดอยู่ (เกิด 502) กด 'เปิด Health Check' เพื่อเริ่มนับ 6 วินาที"
+            : s5.healthCheck && w2Up
+              ? "เปิด Health Check แล้ว ตอนนี้กด 'จำลอง web-2 ล่ม' หรือคลิกโหนด web-2 บนแผนผัง SVG เพื่อเริ่มทดสอบ"
+              : "กำลังทดสอบ Health Check: ทราฟฟิกวิ่งเข้า web-1 และ web-3 แทน web-2 แล้ว";
+      body.appendChild(note5b);
+
+      cardB.querySelector("#s5-hc-toggle").addEventListener("click", function () {
+        s5.lbMode = "round_robin";
+        s5.botFlood = false;
+        s5.webNodes[0] = true;
+        s5.webNodes[2] = true;
+        s5.healthCheck = !s5.healthCheck;
+        saveState();
+        renderStagePage();
+        refreshVisualMonitors();
+      });
+      cardB.querySelector("#s5-kill-w2").addEventListener("click", function () {
+        s5.lbMode = "round_robin";
+        s5.botFlood = false;
+        s5.webNodes[0] = true;
+        s5.webNodes[2] = true;
+        s5.webNodes[1] = !s5.webNodes[1];
+        saveState();
+        renderStagePage();
+        refreshVisualMonitors();
+      });
+    } else if (sub.id === "defense") {
+      var cardC = document.createElement("div");
+      cardC.className = "ctrl-card";
+      var pctC = Math.round(((s5.defenseHoldMs || 0) / 3000) * 100);
+      cardC.innerHTML =
+        '<div class="ctrl-row"><span class="ctrl-label">จำลอง Bot Flood ยิงถล่ม (12 req/s):</span>' +
+        '<button type="button" class="btn btn-sm ' +
+        (s5.botFlood ? "btn-danger" : "btn-secondary") +
+        '" id="s5-bot-btn">' +
+        (s5.botFlood ? "Bot Flood: กำลังยิง 12 req/s" : "ปล่อย Bot Flood (12 req/s)") +
+        "</button></div>" +
+        '<div class="ctrl-row"><span class="ctrl-label">เกราะป้องกันหน้าด่าน:</span>' +
+        '<div class="choice-group">' +
+        '<button type="button" class="btn btn-sm ' +
+        (s5.cacheEnabled ? "btn-primary" : "btn-ghost") +
+        '" id="s5-cache-btn">' +
+        (s5.cacheEnabled ? "Caching: เปิด" : "เปิด Caching") +
+        "</button>" +
+        '<button type="button" class="btn btn-sm ' +
+        (s5.rateLimitEnabled ? "btn-primary" : "btn-ghost") +
+        '" id="s5-rl-btn">' +
+        (s5.rateLimitEnabled ? "Rate Limiting: เปิด" : "เปิด Rate Limiting") +
+        "</button></div></div>" +
+        '<div class="ctrl-row"><span class="ctrl-label">SSL Termination: ถอดรหัส HTTPS ที่ Proxy ลดภาระ CPU หลังบ้าน</span>' +
+        '<button type="button" class="btn btn-sm ' +
+        (s5.sslVerified ? "btn-primary" : "btn-secondary") +
+        '" id="s5-ssl-btn">' +
+        (s5.sslVerified ? "ยืนยัน SSL Termination แล้ว" : "ตรวจ SSL Termination") +
+        "</button></div>" +
+        '<div class="ctrl-row"><span class="ctrl-label">ประคองระบบต้านบอท:</span><span class="mono" id="s5-def-label">' +
+        ((s5.defenseHoldMs || 0) / 1000).toFixed(1) +
+        " / 3.0 วินาที</span></div>" +
+        '<div class="hold-meter"><div class="hold-fill" id="s5-def-meter"></div></div>';
+      body.appendChild(cardC);
+      cardC.querySelector("#s5-def-meter").style.width = pctC + "%";
+
+      var missingDef = [];
+      if (!s5.botFlood) missingDef.push("ปล่อย Bot Flood (12 req/s)");
+      if (!s5.cacheEnabled) missingDef.push("เปิด Caching");
+      if (!s5.rateLimitEnabled) missingDef.push("เปิด Rate Limiting");
+      if (!s5.sslVerified) missingDef.push("กดตรวจ SSL Termination");
+
+      var note5c = document.createElement("div");
+      note5c.className = "notice-banner " + (done5["obj-5-defense"] || missingDef.length === 0 ? "is-ok" : "is-warn");
+      note5c.textContent = done5["obj-5-defense"]
+        ? "ผ่านขั้นตอน 5C แล้ว กด 'หน้าถัดไป' เพื่อไปหน้าสรุปและตอบคำถามได้เลย"
+        : missingDef.length > 0
+          ? "สิ่งที่ต้องทำเพิ่มเพื่อเริ่มนับ 3 วินาที: " + missingDef.join(" + ")
+          : "เกราะป้องกันครบทุกชั้นแล้ว รอประคองระบบครบ 3 วินาที";
+      body.appendChild(note5c);
+
+      cardC.querySelector("#s5-bot-btn").addEventListener("click", function () {
+        s5.lbMode = "round_robin";
+        s5.healthCheck = true;
+        s5.webNodes = [true, true, true];
+        s5.botFlood = !s5.botFlood;
+        saveState();
+        renderStagePage();
+        refreshVisualMonitors();
+      });
+      cardC.querySelector("#s5-cache-btn").addEventListener("click", function () {
+        s5.cacheEnabled = !s5.cacheEnabled;
+        if (s5.botFlood) {
+          s5.lbMode = "round_robin";
+          s5.healthCheck = true;
+          s5.webNodes = [true, true, true];
+        }
+        saveState();
+        renderStagePage();
+        refreshVisualMonitors();
+      });
+      cardC.querySelector("#s5-rl-btn").addEventListener("click", function () {
+        s5.rateLimitEnabled = !s5.rateLimitEnabled;
+        if (s5.botFlood) {
+          s5.lbMode = "round_robin";
+          s5.healthCheck = true;
+          s5.webNodes = [true, true, true];
+        }
+        saveState();
+        renderStagePage();
+        refreshVisualMonitors();
+      });
+      cardC.querySelector("#s5-ssl-btn").addEventListener("click", function () {
+        s5.sslVerified = true;
+        if (s5.botFlood) {
+          s5.lbMode = "round_robin";
+          s5.healthCheck = true;
+          s5.webNodes = [true, true, true];
+        }
+        saveState();
+        renderStagePage();
+        refreshVisualMonitors();
+      });
+    }
+  }
+
+  // Stage 6 Body
+  function renderStage6Body(stage, sub, body) {
+    var s6 = state.stageData.s6;
+
+    if (sub.id === "chaos") {
+      if (s6.failoverEnabled) {
+        var warnFo = document.createElement("div");
+        warnFo.className = "notice-banner is-warn";
+        warnFo.innerHTML =
+          '<span>ตอนนี้ Proxy-2 + Keepalived VIP เปิดอยู่ จึงยังไม่เห็นอาการ SPOF ล่ม 100% </span>' +
+          '<button type="button" class="btn btn-xs btn-secondary" id="s6-disable-fo-inline">ปิด VIP เพื่อทดสอบ SPOF</button>';
+        body.appendChild(warnFo);
+        warnFo.querySelector("#s6-disable-fo-inline").addEventListener("click", function () {
+          s6.failoverEnabled = false;
+          s6.proxy1Online = true;
+          s6.webNodes = [true, true, true];
+          s6.testedFailoverKill = false;
+          pushFeed("Chaos Lab", "ปิด Keepalived VIP ชั่วคราวเพื่อหาจุด Single Point of Failure", "accent");
+          saveState();
+          renderStagePage();
+          refreshVisualMonitors();
+        });
+      }
+
+      var cardC = document.createElement("div");
+      cardC.className = "ctrl-card";
+      cardC.innerHTML =
+        '<div class="ctrl-row"><span class="ctrl-label">1. ทดสอบสถานะปกติ (Baseline): พิมพ์ <code>curl http://rank0tech.ac.th</code> ในเทอร์มินัลด้านล่าง</span></div>' +
+        '<div class="ctrl-row"><span class="ctrl-label">2. คลิกปิดโหนดบนแผนผัง SVG (ลองเทียบระหว่าง web-1..3 กับ Proxy-1)</span>' +
+        '<button type="button" class="btn btn-xs btn-ghost" id="s6-reset-nodes">คืนค่าทุกโหนดออนไลน์</button></div>';
+      body.appendChild(cardC);
+
+      cardC.querySelector("#s6-reset-nodes").addEventListener("click", function () {
+        s6.proxy1Online = true;
+        s6.webNodes = [true, true, true];
+        saveState();
+        renderStagePage();
+        refreshVisualMonitors();
+      });
+
+      var tokenCfg6 = {
+        groups: [
+          { label: "คำสั่ง", kind: "cmd", tokens: ["curl", "ping", "help", "clear"] },
+          { label: "URL / โดเมน", kind: "arg", tokens: ["http://rank0tech.ac.th", "rank0tech.ac.th"] }
+        ]
+      };
+
+      mountTerminal(
+        body,
+        "stage-6",
+        s6.terminalLogs,
+        tokenCfg6,
+        function (cmd) {
+          handleTerminalCommand("stage-6", cmd);
+        }
+      );
+    } else if (sub.id === "failover") {
+      var cardF = document.createElement("div");
+      cardF.className = "ctrl-card";
+      cardF.innerHTML =
+        '<div class="ctrl-row"><span class="ctrl-label">1. เปิด Proxy-2 + Keepalived VIP (203.0.113.10):</span>' +
+        '<button type="button" class="btn btn-sm ' +
+        (s6.failoverEnabled ? "btn-primary" : "btn-secondary") +
+        '" id="s6-enable-fo">' +
+        (s6.failoverEnabled ? "Proxy-2 + VIP: เปิดอยู่ (กดเพื่อปิด)" : "เปิด Proxy-2 + Keepalived VIP") +
+        "</button></div>" +
+        '<div class="ctrl-row"><span class="ctrl-label">2. ซ้อมดับจริงเพื่อยืนยันการสลับ VIP:</span>' +
+        '<button type="button" class="btn btn-sm ' +
+        (s6.proxy1Online ? "btn-danger" : "btn-secondary") +
+        '" id="s6-test-kill" ' +
+        (s6.failoverEnabled ? "" : "disabled") +
+        ">" +
+        (s6.proxy1Online ? "ทดสอบปิด Proxy-1 อีกครั้ง" : "เปิด Proxy-1 กลับมาทำงาน") +
+        "</button></div>" +
+        '<div class="ctrl-row"><span class="ctrl-label">3. พิมพ์ <code>curl http://rank0tech.ac.th</code> ในเทอร์มินัลด้านล่างเพื่อยืนยันผล 200 OK หลัง Proxy-1 ดับ</span></div>';
+      body.appendChild(cardF);
+
+      if (s6.failoverEnabled && s6.proxy1Online) {
+        var note6f = document.createElement("div");
+        note6f.className = "notice-banner is-warn";
+        note6f.textContent = "เปิด VIP แล้ว กด 'ทดสอบปิด Proxy-1 อีกครั้ง' จากนั้นพิมพ์ curl http://rank0tech.ac.th ในเทอร์มินัล";
+        body.appendChild(note6f);
+      }
+
+      cardF.querySelector("#s6-enable-fo").addEventListener("click", function () {
+        s6.failoverEnabled = !s6.failoverEnabled;
+        if (s6.failoverEnabled) {
+          s6.proxy1Online = true;
+          s6.webNodes = [true, true, true];
+          s6.testedFailoverKill = false;
+          pushFeed("Keepalived", "เชื่อม Proxy-2 เข้ากับ VIP 203.0.113.10 แบบ Active-Standby แล้ว", "accent");
+        } else {
+          s6.testedFailoverKill = false;
+          pushFeed("Keepalived", "ปิด Proxy-2 + Keepalived VIP แล้ว", "warn");
+        }
+        saveState();
+        renderStagePage();
+        refreshVisualMonitors();
+      });
+
+      cardF.querySelector("#s6-test-kill").addEventListener("click", function () {
+        if (!s6.failoverEnabled) return;
+        s6.proxy1Online = !s6.proxy1Online;
+        if (!s6.proxy1Online) {
+          s6.testedFailoverKill = true;
+          pushFeed("Chaos Drill", "ปิด Proxy-1 เพื่อซ้อม Failover ตอนนี้ VIP ย้ายมา Proxy-2 อัตโนมัติ", "warn");
+        } else {
+          pushFeed("Chaos Drill", "เปิด Proxy-1 กลับมาออนไลน์แล้ว", "ok");
+        }
+        saveState();
+        renderStagePage();
+        refreshVisualMonitors();
+      });
+
+      var tokenCfg6 = {
+        groups: [
+          { label: "คำสั่ง", kind: "cmd", tokens: ["curl", "ping", "help", "clear"] },
+          { label: "URL / โดเมน", kind: "arg", tokens: ["http://rank0tech.ac.th", "rank0tech.ac.th"] }
+        ]
+      };
+
+      mountTerminal(
+        body,
+        "stage-6",
+        s6.terminalLogs,
+        tokenCfg6,
+        function (cmd) {
+          handleTerminalCommand("stage-6", cmd);
+        }
+      );
+    } else if (sub.id === "postmortem") {
+      var pmMap = {};
+      (sub.items || []).forEach(function (it) {
+        pmMap[it.id] = it.text;
+      });
+      var cardP = document.createElement("div");
+      cardP.className = "ctrl-card";
+
+      s6.postMortemOrder.forEach(function (pmId, idx) {
+        var row = document.createElement("div");
+        row.className = "pm-row";
+        row.innerHTML =
+          "<span><strong>" +
+          (idx + 1) +
+          ".</strong> " +
+          escapeHtml(pmMap[pmId] || pmId) +
+          "</span>" +
+          '<div class="pm-btns">' +
+          '<button type="button" class="btn btn-ghost btn-xs" data-pm-dir="-1" ' +
+          (idx === 0 ? "disabled" : "") +
+          ">ขึ้น</button>" +
+          '<button type="button" class="btn btn-ghost btn-xs" data-pm-dir="1" ' +
+          (idx === s6.postMortemOrder.length - 1 ? "disabled" : "") +
+          ">ลง</button></div>";
+
+        row.querySelectorAll("[data-pm-dir]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var dir = parseInt(btn.getAttribute("data-pm-dir"), 10);
+            var target = idx + dir;
+            if (target < 0 || target >= s6.postMortemOrder.length) return;
+            var arr = s6.postMortemOrder.slice();
+            var tmp = arr[idx];
+            arr[idx] = arr[target];
+            arr[target] = tmp;
+            s6.postMortemOrder = arr;
+            s6.postMortemMsg = "";
+            saveState();
+            renderStagePage();
+          });
+        });
+        cardP.appendChild(row);
+      });
+
+      var submitBtn = document.createElement("button");
+      submitBtn.type = "button";
+      submitBtn.className = "btn btn-primary btn-sm";
+      submitBtn.textContent = s6.postMortemSolved ? "เรียง Post-Mortem ถูกต้องแล้ว" : "ตรวจลำดับ Post-Mortem";
+      submitBtn.addEventListener("click", function () {
+        var expected = sub.correctOrder || ["pm-1", "pm-2", "pm-3", "pm-4"];
+        var ok = expected.every(function (id, i) {
+          return s6.postMortemOrder[i] === id;
+        });
+        if (ok) {
+          s6.postMortemSolved = true;
+          s6.postMortemMsg = "เรียงลำดับเหตุการณ์ Post-Mortem ถูกต้องครบ 4 ขั้นแล้ว";
+          markObjective("stage-6", "obj-6-postmortem");
+          pushFeed("Post-Mortem", "สรุปบทเรียนเหตุการณ์ SPOF เสร็จสมบูรณ์", "ok");
+        } else {
+          s6.postMortemMsg = "ลำดับเหตุการณ์ยังไม่ตรงตามเวลา ลองตรวจตั้งแต่ ตรวจพบ -> สาเหตุ -> แก้ไข -> ป้องกัน";
+          incrementFail("stage-6");
+          SOUND.playQuizWrong();
+          pushFeed("Post-Mortem", s6.postMortemMsg, "warn");
+        }
+        saveState();
+        renderStagePage();
+      });
+      cardP.appendChild(submitBtn);
+
+      if (s6.postMortemMsg) {
+        var pmBanner = document.createElement("div");
+        pmBanner.className = "notice-banner " + (s6.postMortemSolved ? "is-ok" : "is-err");
+        pmBanner.textContent = s6.postMortemMsg;
+        cardP.appendChild(pmBanner);
+      }
+      body.appendChild(cardP);
+    }
+  }
+
+  // Summary View
+  function renderSummary() {
+    var stepsEl = byId("summary-steps");
+    var postCard = byId("summary-step-posttest");
+    var capPromptCard = byId("summary-step-capstone-prompt");
+    var capCard = byId("summary-step-capstone");
+    var reportWrap = byId("summary-step-report");
+
+    var postEl = byId("posttest-questions");
+    var postResEl = byId("posttest-result");
+    var postProgEl = byId("posttest-progress");
+    var postNextBtn = byId("btn-posttest-next");
+    var capPromptScoreEl = byId("capstone-prompt-score");
+    var capEl = byId("capstone-form");
+    var mottoEl = byId("capstone-motto");
+    var capResEl = byId("capstone-result");
+    var capSkipBtn = byId("btn-capstone-skip");
+    var capFinishBtn = byId("btn-capstone-finish");
+    var statsEl = byId("summary-stats");
+    var capNoteEl = byId("summary-capstone-note");
+    var doCapBtn = byId("btn-do-capstone");
+    var surveyEl = byId("survey-form");
+
+    var preAnsweredCount = DATA.preTest.filter(function (q) {
+      return typeof state.preTestAnswers[q.id] === "number";
+    }).length;
+    var preScore = DATA.preTest.filter(function (q) {
+      return state.preTestAnswers[q.id] === q.correctIndex;
+    }).length;
+    var postAnsweredCount = DATA.postTest.filter(function (q) {
+      return typeof state.postTestAnswers[q.id] === "number";
+    }).length;
+    var postScore = DATA.postTest.filter(function (q) {
+      return state.postTestAnswers[q.id] === q.correctIndex;
+    }).length;
+    var allPostDone = postAnsweredCount === DATA.postTest.length;
+    var capAnsweredCount = DATA.capstone.filter(function (c) {
+      return typeof state.capstoneAnswers[c.id] === "number";
+    }).length;
+    var capScore = DATA.capstone.filter(function (c) {
+      return state.capstoneAnswers[c.id] === c.correctIndex;
+    }).length;
+    var allCapDone = capAnsweredCount === DATA.capstone.length;
+    var doneStages = DATA.stages.filter(function (st) {
+      return state.stageProgress[st.id].status === "done";
+    }).length;
+
+    if (!allPostDone && state.summaryStep !== "posttest") {
+      state.summaryStep = "posttest";
+      saveState();
+    }
+    var step = state.summaryStep || "posttest";
+
+    if (stepsEl) {
+      var capTarget = state.capstoneStatus === "done" || allCapDone ? "capstone" : "capstone-prompt";
+      var chips = [
+        { id: "posttest", label: "1. Post-Test", active: step === "posttest", done: allPostDone, enabled: true },
+        {
+          id: capTarget,
+          label: "2. Capstone",
+          active: step === "capstone-prompt" || step === "capstone",
+          done: state.capstoneStatus === "done" || state.capstoneStatus === "skipped",
+          enabled: allPostDone
+        },
+        { id: "report", label: "3. สรุปผล", active: step === "report", done: step === "report", enabled: allPostDone }
+      ];
+      stepsEl.innerHTML = chips
+        .map(function (ch) {
+          var cls = "summary-step-chip";
+          if (ch.active) cls += " is-active";
+          else if (ch.done) cls += " is-done";
+          return (
+            '<button type="button" class="' +
+            cls +
+            '" data-sum-step="' +
+            ch.id +
+            '" ' +
+            (ch.enabled ? "" : "disabled ") +
+            ">" +
+            escapeHtml(ch.label) +
+            "</button>"
+          );
+        })
+        .join("");
+
+      stepsEl.querySelectorAll("[data-sum-step]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var nextStep = btn.getAttribute("data-sum-step");
+          if (!allPostDone && nextStep !== "posttest") return;
+          state.summaryStep = nextStep;
+          SOUND.playClick();
+          saveState();
+          scrollToTop();
+          renderSummary();
+        });
+      });
+    }
+
+    if (postCard) postCard.hidden = step !== "posttest";
+    if (capPromptCard) capPromptCard.hidden = step !== "capstone-prompt";
+    if (capCard) capCard.hidden = step !== "capstone";
+    if (reportWrap) reportWrap.hidden = step !== "report";
+
+    if (step === "posttest" && postEl) {
+      postEl.innerHTML = "";
+      DATA.postTest.forEach(function (q) {
+        postEl.appendChild(
+          renderQuizCard(q, state.postTestAnswers, function (qId, chosen) {
+            if (typeof state.postTestAnswers[qId] === "number") return;
+            state.postTestAnswers[qId] = chosen;
+            if (chosen === q.correctIndex) {
+              SOUND.playQuizRight();
+            } else {
+              SOUND.playQuizWrong();
+            }
+            saveState();
+            renderSummary();
+          })
+        );
+      });
+      if (postProgEl) {
+        postProgEl.textContent = "ตอบแล้ว " + postAnsweredCount + " / " + DATA.postTest.length + " ข้อ";
+      }
+      if (postResEl && postNextBtn) {
+        if (allPostDone) {
+          postResEl.hidden = false;
+          postResEl.textContent =
+            preAnsweredCount > 0
+              ? "ผลคะแนนหลังเรียน: " + postScore + " / " + DATA.postTest.length + " ข้อ (เทียบก่อนเรียน " + preScore + " -> " + postScore + ")"
+              : "ผลคะแนนหลังเรียน: " + postScore + " / " + DATA.postTest.length + " ข้อ";
+          postNextBtn.disabled = false;
+          postNextBtn.textContent = state.capstoneStatus !== "pending" ? "กลับหน้าสรุปผล" : "ไปขั้นตอนถัดไป";
+        } else {
+          postResEl.hidden = true;
+          postNextBtn.disabled = true;
+          postNextBtn.textContent = "ตอบให้ครบเพื่อไปต่อ (" + postAnsweredCount + "/" + DATA.postTest.length + ")";
+        }
+      }
+    }
+
+    if (step === "capstone-prompt" && capPromptScoreEl) {
+      capPromptScoreEl.textContent = "คะแนน Post-Test ของคุณ: " + postScore + " / " + DATA.postTest.length + " ข้อ";
+    }
+
+    if (step === "capstone") {
+      if (capEl) {
+        capEl.innerHTML = "";
+        DATA.capstone.forEach(function (item) {
+          var qObj = {
+            id: item.id,
+            question: item.prompt,
+            choices: item.options,
+            correctIndex: item.correctIndex,
+            explanation: item.explanation || ""
+          };
+          capEl.appendChild(
+            renderQuizCard(qObj, state.capstoneAnswers, function (cId, chosen) {
+              if (typeof state.capstoneAnswers[cId] === "number") return;
+              state.capstoneAnswers[cId] = chosen;
+              if (chosen === item.correctIndex) {
+                SOUND.playQuizRight();
+              } else {
+                SOUND.playQuizWrong();
+              }
+              if (
+                DATA.capstone.every(function (c) {
+                  return typeof state.capstoneAnswers[c.id] === "number";
+                })
+              ) {
+                state.capstoneStatus = "done";
+              }
+              saveState();
+              renderSummary();
+            })
+          );
+        });
+      }
+      if (mottoEl) {
+        mottoEl.value = state.capstoneMotto || "";
+        mottoEl.oninput = function () {
+          state.capstoneMotto = mottoEl.value;
+          saveState();
+        };
+      }
+      if (capResEl && capFinishBtn) {
+        if (allCapDone) {
+          capResEl.hidden = false;
+          capResEl.textContent = "ทำ Capstone ครบแล้ว: " + capScore + " / " + DATA.capstone.length + " ข้อ";
+          if (capSkipBtn) capSkipBtn.hidden = true;
+          capFinishBtn.disabled = false;
+        } else {
+          capResEl.hidden = true;
+          if (capSkipBtn) capSkipBtn.hidden = false;
+          capFinishBtn.disabled = true;
+        }
+      }
+    }
+
+    if (step === "report") {
+      if (statsEl) {
+        statsEl.innerHTML =
+          '<div class="hero-stat-box"><span class="stat-label">ด่านที่ทำครบ</span><span class="stat-value">' +
+          doneStages +
+          " / " +
+          DATA.stages.length +
+          "</span></div>" +
+          '<div class="hero-stat-box"><span class="stat-label">Crash Logbook</span><span class="stat-value">' +
+          state.unlockedCrashes.length +
+          " / " +
+          DATA.crashCatalog.length +
+          "</span></div>" +
+          '<div class="hero-stat-box"><span class="stat-label">Pre-Test</span><span class="stat-value">' +
+          (preAnsweredCount === 0 ? "ข้าม" : preScore + " / " + DATA.preTest.length) +
+          "</span></div>" +
+          '<div class="hero-stat-box"><span class="stat-label">Post-Test</span><span class="stat-value">' +
+          postScore +
+          " / " +
+          DATA.postTest.length +
+          "</span></div>";
+      }
+
+      if (capNoteEl) {
+        if (allCapDone) {
+          capNoteEl.hidden = false;
+          capNoteEl.className = "notice-banner is-ok";
+          capNoteEl.textContent =
+            "Capstone Design Challenge: " +
+            capScore +
+            " / " +
+            DATA.capstone.length +
+            " ข้อ" +
+            (state.capstoneMotto ? " · หลักป้องกันของคุณ: " + state.capstoneMotto : "");
+        } else if (state.capstoneStatus === "skipped") {
+          capNoteEl.hidden = false;
+          capNoteEl.className = "notice-banner";
+          capNoteEl.textContent = "Capstone Design Challenge: ข้ามไว้ (กดปุ่มทำ Capstone เพิ่มเติมด้านล่างได้ตลอด)";
+        } else {
+          capNoteEl.hidden = true;
+        }
+      }
+
+      if (doCapBtn) {
+        doCapBtn.textContent = allCapDone ? "ดูคำตอบ Capstone" : "ทำ Capstone เพิ่มเติม";
+      }
+
+      if (surveyEl) {
+        surveyEl.innerHTML = "";
+        DATA.feedbackSurvey.forEach(function (item) {
+          var row = document.createElement("div");
+          row.className = "survey-row";
+          var current = state.surveyRatings[item.id] || 0;
+          var btns = [1, 2, 3, 4, 5]
+            .map(function (score) {
+              return (
+                '<button type="button" class="btn btn-xs ' +
+                (current === score ? "btn-primary" : "btn-ghost") +
+                '" data-rate="' +
+                score +
+                '">' +
+                score +
+                "</button>"
+              );
+            })
+            .join("");
+          row.innerHTML = "<span>" + escapeHtml(item.label) + '</span><div class="rating-btns">' + btns + "</div>";
+          row.querySelectorAll("[data-rate]").forEach(function (b) {
+            b.addEventListener("click", function () {
+              state.surveyRatings[item.id] = parseInt(b.getAttribute("data-rate"), 10);
+              saveState();
+              renderSummary();
+            });
+          });
+          surveyEl.appendChild(row);
+        });
+      }
+    }
+  }
+
+  // Sandbox View
+  function renderSandbox() {
+    renderSandboxControls();
+    refreshVisualMonitors();
+  }
+
+  function renderSandboxControls() {
+    var mount = byId("sandbox-controls");
+    if (!mount) return;
+    var sb = state.sandbox;
+
+    mount.innerHTML =
+      '<div class="ctrl-card">' +
+      '<div class="ctrl-row"><span class="ctrl-label">พรีเซ็ตสถานการณ์จำลอง:</span>' +
+      '<div class="choice-group">' +
+      '<button type="button" class="btn btn-xs btn-secondary" id="sb-preset-ok">1. ปกติสุข 100%</button>' +
+      '<button type="button" class="btn btn-xs btn-danger" id="sb-preset-xff">2. บอท + ลืม XFF (Self-Ban)</button>' +
+      '<button type="button" class="btn btn-xs btn-danger" id="sb-preset-spof">3. ดับ Proxy-1 ไร้ Failover</button>' +
+      "</div></div>" +
+      '<div class="ctrl-row"><span class="ctrl-label">DNS Target:</span>' +
+      '<div class="choice-group">' +
+      '<button type="button" class="btn btn-xs ' +
+      (sb.dnsIp === "203.0.113.10" ? "btn-primary" : "btn-ghost") +
+      '" id="sb-dns-ok">203.0.113.10 (VIP)</button>' +
+      '<button type="button" class="btn btn-xs ' +
+      (sb.dnsIp === "203.0.113.99" ? "btn-danger" : "btn-ghost") +
+      '" id="sb-dns-bad">203.0.113.99 (ผิด)</button>' +
+      "</div></div>" +
+      '<div class="ctrl-row"><span class="ctrl-label">Reverse Proxy &amp; Failover:</span>' +
+      '<div class="choice-group">' +
+      '<button type="button" class="btn btn-xs ' +
+      (sb.proxy1Online ? "btn-primary" : "btn-danger") +
+      '" id="sb-p1">Proxy-1: ' +
+      (sb.proxy1Online ? "เปิด" : "ดับ") +
+      "</button>" +
+      '<button type="button" class="btn btn-xs ' +
+      (sb.failoverEnabled ? "btn-primary" : "btn-ghost") +
+      '" id="sb-fo">Failover VIP: ' +
+      (sb.failoverEnabled ? "เปิด" : "ปิด") +
+      "</button>" +
+      '<button type="button" class="btn btn-xs ' +
+      (sb.nginxBroken ? "btn-danger" : "btn-primary") +
+      '" id="sb-nginx">/register: ' +
+      (sb.nginxBroken ? "ชี้ offline (502)" : "ปกติ (5000)") +
+      "</button></div></div>" +
+      '<div class="ctrl-row"><span class="ctrl-label">Load Balancing &amp; Defense:</span>' +
+      '<div class="choice-group">' +
+      '<button type="button" class="btn btn-xs ' +
+      (sb.lbMode === "round_robin" ? "btn-primary" : "btn-danger") +
+      '" id="sb-lb">' +
+      (sb.lbMode === "round_robin" ? "Round Robin" : "Single web-1") +
+      "</button>" +
+      '<button type="button" class="btn btn-xs ' +
+      (sb.healthCheck ? "btn-primary" : "btn-ghost") +
+      '" id="sb-hc">Health Check: ' +
+      (sb.healthCheck ? "เปิด" : "ปิด") +
+      "</button>" +
+      '<button type="button" class="btn btn-xs ' +
+      (sb.cacheEnabled ? "btn-primary" : "btn-ghost") +
+      '" id="sb-cache">Cache: ' +
+      (sb.cacheEnabled ? "เปิด" : "ปิด") +
+      "</button>" +
+      '<button type="button" class="btn btn-xs ' +
+      (sb.rateLimitEnabled ? "btn-primary" : "btn-ghost") +
+      '" id="sb-rl">Rate Limit: ' +
+      (sb.rateLimitEnabled ? "เปิด" : "ปิด") +
+      "</button>" +
+      '<button type="button" class="btn btn-xs ' +
+      (sb.xffEnabled ? "btn-primary" : "btn-ghost") +
+      '" id="sb-xff">XFF: ' +
+      (sb.xffEnabled ? "เปิด" : "ปิด") +
+      "</button></div></div>" +
+      '<div class="ctrl-row"><label class="ctrl-label" for="sb-rps">ทราฟฟิกผู้ใช้: <strong class="mono">' +
+      sb.trafficRps +
+      " req/s</strong></label>" +
+      '<button type="button" class="btn btn-xs ' +
+      (sb.botFlood ? "btn-danger" : "btn-secondary") +
+      '" id="sb-bot">' +
+      (sb.botFlood ? "Bot Flood (+12 req/s): เปิด" : "ปล่อย Bot Flood (+12 req/s)") +
+      "</button></div>" +
+      '<div class="range-row"><input type="range" id="sb-rps" min="2" max="12" step="1" value="' +
+      sb.trafficRps +
+      '"></div>' +
+      '<div class="ctrl-row"><span class="ctrl-label">โหนดหลังบ้าน (คลิกบน SVG ได้):</span>' +
+      '<div class="choice-group">' +
+      [0, 1, 2]
+        .map(function (i) {
+          var on = sb.webNodes[i];
+          return (
+            '<button type="button" class="btn btn-xs ' +
+            (on ? "btn-primary" : "btn-danger") +
+            '" data-sb-web="' +
+            i +
+            '">web-' +
+            (i + 1) +
+            ": " +
+            (on ? "เปิด" : "ดับ") +
+            "</button>"
+          );
+        })
+        .join("") +
+      "</div></div></div>";
+
+    mount.querySelector("#sb-preset-ok").addEventListener("click", function () {
+      state.sandbox = createInitialState().sandbox;
+      saveState();
+      renderSandbox();
+    });
+    mount.querySelector("#sb-preset-xff").addEventListener("click", function () {
+      Object.assign(sb, { dnsIp: "203.0.113.10", proxy1Online: true, botFlood: true, rateLimitEnabled: true, xffEnabled: false });
+      saveState();
+      renderSandbox();
+    });
+    mount.querySelector("#sb-preset-spof").addEventListener("click", function () {
+      Object.assign(sb, { dnsIp: "203.0.113.10", proxy1Online: false, failoverEnabled: false });
+      saveState();
+      renderSandbox();
+    });
+
+    mount.querySelector("#sb-dns-ok").addEventListener("click", function () {
+      sb.dnsIp = "203.0.113.10";
+      saveState();
+      renderSandbox();
+    });
+    mount.querySelector("#sb-dns-bad").addEventListener("click", function () {
+      sb.dnsIp = "203.0.113.99";
+      saveState();
+      renderSandbox();
+    });
+    mount.querySelector("#sb-p1").addEventListener("click", function () {
+      sb.proxy1Online = !sb.proxy1Online;
+      saveState();
+      renderSandbox();
+    });
+    mount.querySelector("#sb-fo").addEventListener("click", function () {
+      sb.failoverEnabled = !sb.failoverEnabled;
+      sb.proxy2Online = true;
+      saveState();
+      renderSandbox();
+    });
+    mount.querySelector("#sb-nginx").addEventListener("click", function () {
+      sb.nginxBroken = !sb.nginxBroken;
+      if (sb.nginxBroken) state.browserPath = "/register";
+      saveState();
+      renderSandbox();
+    });
+    mount.querySelector("#sb-lb").addEventListener("click", function () {
+      sb.lbMode = sb.lbMode === "round_robin" ? "single" : "round_robin";
+      saveState();
+      renderSandbox();
+    });
+    mount.querySelector("#sb-hc").addEventListener("click", function () {
+      sb.healthCheck = !sb.healthCheck;
+      saveState();
+      renderSandbox();
+    });
+    mount.querySelector("#sb-cache").addEventListener("click", function () {
+      sb.cacheEnabled = !sb.cacheEnabled;
+      saveState();
+      renderSandbox();
+    });
+    mount.querySelector("#sb-rl").addEventListener("click", function () {
+      sb.rateLimitEnabled = !sb.rateLimitEnabled;
+      saveState();
+      renderSandbox();
+    });
+    mount.querySelector("#sb-xff").addEventListener("click", function () {
+      sb.xffEnabled = !sb.xffEnabled;
+      saveState();
+      renderSandbox();
+    });
+    mount.querySelector("#sb-bot").addEventListener("click", function () {
+      sb.botFlood = !sb.botFlood;
+      saveState();
+      renderSandbox();
+    });
+
+    var slider = mount.querySelector("#sb-rps");
+    slider.addEventListener("input", function () {
+      sb.trafficRps = parseInt(slider.value, 10);
+      saveState();
+      renderSandbox();
+    });
+
+    mount.querySelectorAll("[data-sb-web]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var idx = parseInt(b.getAttribute("data-sb-web"), 10);
+        sb.webNodes[idx] = !sb.webNodes[idx];
+        saveState();
+        renderSandbox();
+      });
+    });
+  }
+
+  // Mystery Incident Detective Mode
+  function handleIncidentTerminalCommand(incId, rawCmd) {
+    var trimmed = rawCmd.trim();
+    var tokens = trimmed.split(/\s+/);
+    var verb = (tokens[0] || "").toLowerCase();
+    var incDef = (DATA.incidents || []).filter(function (c) {
+      return c.id === incId;
+    })[0];
+    var inc = state.incidentStates && state.incidentStates[incId];
+    var prog = state.incidentProgress && state.incidentProgress[incId];
+    if (!incDef || !inc || !prog) return;
+    var logs = inc.terminalLogs;
+
+    logs.push({ text: "$ " + trimmed, kind: "cmd" });
+
+    if (verb === "clear") {
+      logs.length = 0;
+      saveState();
+      renderIncidentWorkspace();
+      return;
+    }
+
+    if (verb === "help") {
+      logs.push({
+        text: "คำสั่ง: nslookup <domain>, curl [-I] <url>, tail access.log|error.log, dns <ip>, service <name> <status|start|stop>, ssl renew, nginx -t, nginx -s reload, clear",
+        kind: "info"
+      });
+      saveState();
+      renderIncidentWorkspace();
+      return;
+    }
+
+    if (verb === "dns") {
+      var ipArg = tokens[1] || "";
+      if (ipArg === "203.0.113.10" || ipArg === "203.0.113.99") {
+        inc.dnsIp = ipArg;
+        inc.discovered.dns = true;
+        logs.push({
+          text: "DNS A-Record rank0tech.ac.th -> " + ipArg + (ipArg === "203.0.113.10" ? " (Proxy-1 VIP)" : " (Dead IP)"),
+          kind: ipArg === "203.0.113.10" ? "ok" : "warn"
+        });
+        if (ipArg === "203.0.113.10") triggerShieldFx("proxy-1", "DNS กู้คืน .10");
+      } else {
+        logs.push({ text: "ระบุไอพีจำลองเป็น 203.0.113.10 หรือ 203.0.113.99", kind: "err" });
+        prog.failCount = (prog.failCount || 0) + 1;
+      }
+      saveState();
+      renderIncidentWorkspace();
+      refreshVisualMonitors();
+      return;
+    }
+
+    if ((verb === "ssl" || verb === "acme") && (tokens[1] || "").toLowerCase() === "renew") {
+      inc.tlsExpired = false;
+      inc.discovered.headers = true;
+      logs.push({ text: "ACME TLS 1.3 cert renewed for rank0tech.ac.th (Valid 90 days)", kind: "ok" });
+      triggerShieldFx("proxy-1", "ต่ออายุ TLS สำเร็จ");
+      saveState();
+      renderIncidentWorkspace();
+      refreshVisualMonitors();
+      return;
+    }
+
+    if (verb === "nginx") {
+      var arg1 = (tokens[1] || "").toLowerCase();
+      if (arg1 === "-t") {
+        var checkRes = parseIncidentNginxConfig(inc.configText);
+        if (checkRes.error) {
+          logs.push({ text: "nginx: [emerg] " + checkRes.error, kind: "err" });
+          prog.failCount = (prog.failCount || 0) + 1;
+        } else {
+          logs.push({ text: "nginx: configuration file /etc/nginx/conf.d/rank0tech.conf test is successful", kind: "ok" });
+        }
+      } else if ((arg1 === "-s" && (tokens[2] || "").toLowerCase() === "reload") || arg1 === "reload") {
+        var applyRes = applyIncidentNginxConfig(incId);
+        if (applyRes.ok) {
+          logs.push({ text: "nginx: configuration reloaded successfully", kind: "ok" });
+          triggerShieldFx("proxy-1", "Nginx Reloaded");
+        } else {
+          logs.push({ text: "nginx: reload failed: " + applyRes.error, kind: "err" });
+        }
+      } else {
+        logs.push({ text: "ใช้คำสั่ง nginx -t หรือ nginx -s reload", kind: "info" });
+      }
+      saveState();
+      renderIncidentWorkspace();
+      refreshVisualMonitors();
+      return;
+    }
+
+    if (verb === "tail") {
+      var logFile = (tokens[tokens.length - 1] || "").toLowerCase();
+      if (logFile === "access.log") {
+        inc.discovered.logs = true;
+        if (inc.dnsIp !== "203.0.113.10") {
+          logs.push({ text: "08:40 [edge] no inbound packets reaching Proxy-1 (DNS A-Record -> " + inc.dnsIp + ")", kind: "warn" });
+        } else if (inc.rateLimitEnabled && !inc.xffEnabled) {
+          logs.push({ text: '10:28 [access] remote_addr=10.0.1.2 -> 429 Too Many Requests (XFF header missing)', kind: "err" });
+          logs.push({ text: '10:29 [access] remote_addr=10.0.1.2 (all users masked as proxy IP) -> 429', kind: "err" });
+        } else {
+          logs.push({
+            text:
+              '10:29 [access] client=198.51.100.42 GET / -> 200 Cache:' +
+              (inc.cacheEnabled ? "HIT" : "MISS") +
+              " Encoding:" +
+              (inc.gzipEnabled ? "gzip" : "identity"),
+            kind: inc.gzipEnabled && inc.cacheEnabled ? "ok" : "warn"
+          });
+          if (inc.botFlood) {
+            logs.push({
+              text:
+                "16:19 [access] bot=203.0.113.77 burst 12 req/s -> " +
+                (inc.rateLimitEnabled ? "429 Blocked" : "Passed to Origin"),
+              kind: inc.rateLimitEnabled ? "ok" : "err"
+            });
+          }
+        }
+      } else if (logFile === "error.log") {
+        inc.discovered.logs = true;
+        var errFound = false;
+        if (inc.tlsExpired) {
+          logs.push({ text: "[error] TLS handshake failed: X509 certificate expired on rank0tech.ac.th", kind: "err" });
+          errFound = true;
+        }
+        if (!inc.wafEnabled) {
+          logs.push({ text: "[warn] /api?id=1 OR 1=1 bypassed edge (WAF disabled)", kind: "err" });
+          errFound = true;
+        }
+        if (inc.routes && inc.routes.register === "offline-node:9999") {
+          logs.push({ text: "[error] upstream connect() failed (111: Connection refused) for /register -> offline-node:9999", kind: "err" });
+          errFound = true;
+        }
+        if (inc.routes && inc.routes.library !== "library-svc:4000") {
+          logs.push({ text: "[warn] location /library routed to " + inc.routes.library + " instead of library-svc:4000", kind: "warn" });
+          errFound = true;
+        }
+        if (!inc.proxy1Online) {
+          logs.push({
+            text: "[crit] proxy-1 offline" + (inc.failoverEnabled ? " (VIP handled by proxy-2)" : " (no Keepalived VIP backup: SPOF)"),
+            kind: inc.failoverEnabled ? "warn" : "err"
+          });
+          errFound = true;
+        }
+        if (inc.webNodes && !inc.webNodes[1]) {
+          logs.push({
+            text: "[error] web-2 10.0.1.22:8080 down" + (inc.healthCheck ? " (excluded by Health Check)" : " (causing 502 responses)"),
+            kind: inc.healthCheck ? "warn" : "err"
+          });
+          errFound = true;
+        }
+        if (!errFound) {
+          logs.push({ text: "[info] error.log clean: no critical upstream or edge faults", kind: "ok" });
+        }
+      } else {
+        logs.push({ text: "ระบุไฟล์ log เป็น access.log หรือ error.log (เช่น tail error.log)", kind: "err" });
+        prog.failCount = (prog.failCount || 0) + 1;
+      }
+      saveState();
+      renderIncidentWorkspace();
+      refreshVisualMonitors();
+      return;
+    }
+
+    if (verb === "service") {
+      var svcName = (tokens[1] || "").toLowerCase();
+      var svcAct = (tokens[2] || "status").toLowerCase();
+      if (["proxy-1", "keepalived", "web-2", "main-web"].indexOf(svcName) === -1) {
+        logs.push({ text: "ระบุชื่อบริการ: proxy-1, keepalived, web-2 หรือ main-web", kind: "err" });
+        prog.failCount = (prog.failCount || 0) + 1;
+      } else {
+        inc.discovered.service = true;
+        if (svcName === "proxy-1") {
+          if (svcAct === "start") inc.proxy1Online = true;
+          else if (svcAct === "stop") inc.proxy1Online = false;
+          logs.push({
+            text: "proxy-1.service -> " + (inc.proxy1Online ? "active (running)" : "inactive (dead)"),
+            kind: inc.proxy1Online ? "ok" : "err"
+          });
+        } else if (svcName === "keepalived") {
+          if (svcAct === "start") inc.failoverEnabled = true;
+          else if (svcAct === "stop") inc.failoverEnabled = false;
+          logs.push({
+            text: "keepalived.service -> " + (inc.failoverEnabled ? "active (VIP Failover -> proxy-2 ready)" : "inactive (no standby VIP)"),
+            kind: inc.failoverEnabled ? "ok" : "err"
+          });
+          if (inc.failoverEnabled && svcAct === "start") triggerShieldFx("proxy-2", "Keepalived Active");
+        } else {
+          if (svcAct === "start") inc.webNodes[1] = true;
+          else if (svcAct === "stop") inc.webNodes[1] = false;
+          logs.push({
+            text: svcName + ".service -> " + (inc.webNodes[1] ? "active (:8080 listening)" : "inactive (connection refused)"),
+            kind: inc.webNodes[1] ? "ok" : "err"
+          });
+        }
+      }
+      saveState();
+      renderIncidentWorkspace();
+      refreshVisualMonitors();
+      return;
+    }
+
+    if (["nslookup", "dig", "ping", "curl"].indexOf(verb) === -1) {
+      logs.push({ text: "ไม่รู้จักคำสั่ง '" + verb + "' พิมพ์ help เพื่อดูรายการคำสั่ง", kind: "err" });
+      prog.failCount = (prog.failCount || 0) + 1;
+      saveState();
+      renderIncidentWorkspace();
+      return;
+    }
+
+    var lastTok = tokens[tokens.length - 1] || "";
+    if (tokens.length < 2 || lastTok.charAt(0) === "-") {
+      logs.push({ text: "กรุณาระบุโดเมนหรือ URL เช่น " + verb + " http://rank0tech.ac.th", kind: "err" });
+      prog.failCount = (prog.failCount || 0) + 1;
+      saveState();
+      renderIncidentWorkspace();
+      return;
+    }
+
+    var host = hostOf(lastTok);
+    if (ALLOWED_HOSTS.indexOf(host) === -1) {
+      logs.push({ text: DATA.gameMeta.ethicsWarning, kind: "err" });
+      SOUND.playQuizWrong();
+      prog.failCount = (prog.failCount || 0) + 1;
+      saveState();
+      renderIncidentWorkspace();
+      return;
+    }
+
+    if (verb === "nslookup" || verb === "dig") {
+      inc.discovered.dns = true;
+      logs.push({
+        text: "Server: 198.51.100.53 | Name: rank0tech.ac.th -> Address: " + inc.dnsIp,
+        kind: inc.dnsIp === "203.0.113.10" ? "ok" : "warn"
+      });
+      SOUND.playPacket();
+      saveState();
+      renderIncidentWorkspace();
+      refreshVisualMonitors();
+      return;
+    }
+
+    var isHead = tokens.some(function (t) {
+      var lt = t.toLowerCase();
+      return lt === "-i" || lt === "--head";
+    });
+    var path = verb === "curl" ? pathOfUrl(lastTok) : "/";
+    state.browserPath = path;
+    var res = BROWSER.evaluate(state);
+    inc.discovered.http = true;
+    if (isHead) inc.discovered.headers = true;
+
+    if (res.statusCode === 0) {
+      logs.push({ text: "curl: (7) Failed to connect to rank0tech.ac.th: " + res.failReason, kind: "err" });
+      triggerImpactFx("Connection Refused", inc.dnsIp !== "203.0.113.10" ? "dns" : "proxy-1");
+    } else if (res.statusCode === 526) {
+      logs.push({ text: "curl: (60) SSL certificate problem: certificate has expired on rank0tech.ac.th", kind: "err" });
+      triggerImpactFx("TLS Expired", "proxy-1");
+    } else if (isHead) {
+      logs.push({
+        text:
+          "HTTP/1.1 " +
+          res.statusCode +
+          " | TLS: VALID | X-Cache: " +
+          res.cacheStatus +
+          " | Content-Encoding: " +
+          (inc.gzipEnabled ? "gzip" : "identity") +
+          " | X-WAF: " +
+          (inc.wafEnabled ? "ON" : "OFF") +
+          " | X-Served-By: " +
+          res.servedBy,
+        kind: res.statusCode === 200 && inc.gzipEnabled && inc.wafEnabled ? "ok" : "warn"
+      });
+      SOUND.playPacket();
+    } else {
+      logs.push({
+        text: "HTTP/1.1 " + res.statusLabel + " (" + res.servedBy + ")",
+        kind: res.statusCode === 200 && res.outcome !== "warn_waf" && res.outcome !== "mismatch" ? "ok" : "err"
+      });
+      SOUND.playPacket();
+    }
+
+    saveState();
+    renderIncidentWorkspace();
+    refreshVisualMonitors();
+  }
+
+  function renderIncidentsView() {
+    var lobbyEl = byId("incident-lobby");
+    var wsEl = byId("incident-workspace");
+    var showWs = !!state.activeIncidentId;
+    if (lobbyEl) lobbyEl.hidden = showWs;
+    if (wsEl) wsEl.hidden = !showWs;
+    if (showWs) renderIncidentWorkspace();
+    else renderIncidentLobby();
+  }
+
+  function renderIncidentLobby() {
+    var banner = byId("incident-lobby-banner");
+    var grid = byId("incident-lobby-grid");
+    var list = DATA.incidents || [];
+    var solvedCount = list.filter(function (c) {
+      return state.incidentProgress && state.incidentProgress[c.id] && state.incidentProgress[c.id].status === "solved";
+    }).length;
+
+    if (banner) {
+      banner.innerHTML =
+        '<div>' +
+        '<div class="hero-eyebrow">On-Call Incident Mode · rank0tech.ac.th</div>' +
+        '<h2 class="map-banner-title">โหมดเคสปริศนา SRE (ปิดคดีแล้ว ' +
+        solvedCount +
+        " / " +
+        list.length +
+        " คดี)</h2>" +
+        '<p class="muted-text map-banner-sub">ใช้เทอร์มินัล ไฟล์ nginx.conf และแผงควบคุมระบบสืบหาสาเหตุจากอาการจริงโดยไม่บอกจุดพังล่วงหน้า</p></div>' +
+        '<div class="choice-group">' +
+        '<button type="button" class="btn btn-secondary btn-sm" id="inc-lobby-back-map">กลับแผนที่ภารกิจ</button>' +
+        "</div>";
+      banner.querySelector("#inc-lobby-back-map").addEventListener("click", function () {
+        SOUND.playClick();
+        setView("map");
+      });
+    }
+
+    if (!grid) return;
+    grid.innerHTML = list
+      .map(function (inc, idx) {
+        var prog = (state.incidentProgress && state.incidentProgress[inc.id]) || { status: "open" };
+        var solved = prog.status === "solved";
+        return (
+          '<div class="incident-card' +
+          (solved ? " is-solved" : "") +
+          '">' +
+          '<div class="zone-card-head">' +
+          '<span class="zone-index-num">' +
+          escapeHtml(inc.code) +
+          "</span>" +
+          '<span class="diff-badge is-' +
+          escapeHtml(inc.difficulty) +
+          '">' +
+          escapeHtml(inc.diffLabel) +
+          "</span>" +
+          '<span class="zone-status-pill">' +
+          (solved ? "ปิดเคสแล้ว" : "รอสืบสวน") +
+          "</span></div>" +
+          "<h3>" +
+          escapeHtml(inc.title) +
+          "</h3>" +
+          '<p class="muted-text">' +
+          escapeHtml(inc.ticketText) +
+          "</p>" +
+          '<div class="zone-meta"><span>รางวัล +' +
+          (inc.xpSolve + inc.xpDiag) +
+          " XP</span><span>แจ้งเหตุ " +
+          escapeHtml(inc.ticketTime) +
+          "</span></div>" +
+          '<button type="button" class="btn ' +
+          (solved ? "btn-secondary" : "btn-primary") +
+          ' btn-sm" data-open-inc="' +
+          escapeHtml(inc.id) +
+          '">' +
+          (solved ? "เปิดทบทวนคดี #" + (idx + 1) : "รับเคสนี้") +
+          "</button></div>"
+        );
+      })
+      .join("");
+
+    grid.querySelectorAll("[data-open-inc]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.activeIncidentId = btn.getAttribute("data-open-inc");
+        state.activeIncidentTab = "terminal";
+        state.browserPath = "/";
+        SOUND.playClick();
+        saveState();
+        renderIncidentsView();
+        refreshVisualMonitors();
+      });
+    });
+  }
+
+  function renderIncidentWorkspace() {
+    var incDef = getActiveIncidentDef();
+    if (!incDef) return;
+    var inc = state.incidentStates[incDef.id];
+    var prog = state.incidentProgress[incDef.id];
+
+    var topoTitle = byId("incident-topo-title");
+    var badgeEl = byId("inc-badge");
+    var diffEl = byId("inc-diff-badge");
+    var titleEl = byId("inc-title");
+    var ticketEl = byId("inc-ticket");
+    var clueEl = byId("inc-clue-strip");
+    var bodyEl = byId("incident-tab-body");
+    var diagEl = byId("inc-diagnosis-mount");
+    var verifyFb = byId("inc-verify-feedback");
+    var nextBtn = byId("btn-inc-next");
+    var hintBtn = byId("btn-inc-hint");
+    var hintBox = byId("inc-hint-box");
+
+    if (topoTitle) topoTitle.textContent = "แผนผังสืบสวน · " + incDef.code;
+    if (badgeEl) badgeEl.textContent = incDef.code;
+    if (diffEl) {
+      diffEl.textContent = incDef.diffLabel;
+      diffEl.className = "diff-badge is-" + incDef.difficulty;
+    }
+    if (titleEl) titleEl.textContent = incDef.title;
+    if (ticketEl) {
+      ticketEl.innerHTML =
+        '<div class="ticket-head">แจ้งเหตุเมื่อ ' +
+        escapeHtml(incDef.ticketTime) +
+        "</div><div>" +
+        escapeHtml(incDef.ticketText) +
+        "</div>";
+    }
+
+    if (clueEl) {
+      clueEl.innerHTML = (incDef.clues || [])
+        .map(function (cl) {
+          var found = !!(inc.discovered && inc.discovered[cl.id]);
+          return (
+            '<span class="clue-chip' +
+            (found ? " is-found" : "") +
+            '">' +
+            (found ? CHECK_SVG : "<span>·</span>") +
+            escapeHtml(cl.label) +
+            "</span>"
+          );
+        })
+        .join("");
+    }
+
+    var activeTab = state.activeIncidentTab || "terminal";
+    ["terminal", "config", "controls"].forEach(function (tId) {
+      var tb = byId("tab-inc-" + tId);
+      if (tb) {
+        tb.classList.toggle("is-active", activeTab === tId);
+        tb.setAttribute("aria-selected", String(activeTab === tId));
+      }
+    });
+
+    if (bodyEl) {
+      bodyEl.innerHTML = "";
+      if (activeTab === "terminal") {
+        var incTokens = {
+          groups: [
+            { label: "คำสั่ง", kind: "cmd", tokens: ["nslookup", "curl", "tail", "service", "dns", "ssl", "nginx"] },
+            { label: "แฟล็ก", kind: "flag", tokens: ["-I", "-t", "-s", "reload", "renew", "status", "start"] },
+            { label: "เป้าหมาย / Log", kind: "arg", tokens: ["http://rank0tech.ac.th", "rank0tech.ac.th", "203.0.113.10", "access.log", "error.log", "keepalived", "proxy-1", "web-2"] },
+            { label: "พาธ", kind: "path", tokens: ["/", "/library", "/register", "/api"] }
+          ]
+        };
+        mountTerminal(bodyEl, incDef.id, inc.terminalLogs, incTokens, function (cmd) {
+          handleIncidentTerminalCommand(incDef.id, cmd);
+        });
+      } else if (activeTab === "config") {
+        var cfgCard = document.createElement("div");
+        cfgCard.className = "ctrl-card";
+        cfgCard.innerHTML =
+          '<div class="ctrl-row"><span class="ctrl-label">บริการภายใน: <code>main-web:3000</code> · <code>library-svc:4000</code> · <code>register-svc:5000</code> · <code>offline-node:9999</code></span></div>' +
+          '<label class="ctrl-label" for="inc-nginx-editor">แก้ไขไฟล์ <code>/etc/nginx/conf.d/rank0tech.conf</code>:</label>' +
+          '<textarea id="inc-nginx-editor" class="code-editor" rows="12" spellcheck="false" aria-label="แก้ไขไฟล์ nginx.conf ของเคส"></textarea>' +
+          '<div class="ctrl-row"><div class="choice-group">' +
+          '<button type="button" class="btn btn-secondary btn-sm" id="inc-nginx-test">ทดสอบไวยากรณ์ (nginx -t)</button>' +
+          '<button type="button" class="btn btn-primary btn-sm" id="inc-nginx-reload">Reload Nginx (-s reload)</button>' +
+          "</div></div>";
+        bodyEl.appendChild(cfgCard);
+
+        var ed = cfgCard.querySelector("#inc-nginx-editor");
+        ed.value = inc.configText || "";
+        ed.addEventListener("input", function () {
+          inc.configText = ed.value;
+          inc.lastConfigErr = false;
+          saveState();
+        });
+        cfgCard.querySelector("#inc-nginx-test").addEventListener("click", function () {
+          var resT = parseIncidentNginxConfig(inc.configText);
+          if (resT.error) {
+            inc.lastConfigErr = true;
+            inc.lastConfigMsg = resT.error;
+            SOUND.playQuizWrong();
+          } else {
+            inc.lastConfigErr = false;
+            inc.lastConfigMsg = "nginx -t: syntax is ok (กด Reload Nginx เพื่อนำค่าไปใช้)";
+            SOUND.playClick();
+          }
+          saveState();
+          renderIncidentWorkspace();
+        });
+        cfgCard.querySelector("#inc-nginx-reload").addEventListener("click", function () {
+          applyIncidentNginxConfig(incDef.id);
+          renderIncidentWorkspace();
+          refreshVisualMonitors();
+        });
+
+        if (inc.lastConfigMsg) {
+          var cfgBanner = document.createElement("div");
+          cfgBanner.className = "notice-banner " + (inc.lastConfigErr ? "is-err" : "is-ok");
+          cfgBanner.textContent = inc.lastConfigMsg;
+          bodyEl.appendChild(cfgBanner);
+        }
+      } else {
+        var cCard = document.createElement("div");
+        cCard.className = "ctrl-card";
+        cCard.innerHTML =
+          '<div class="ctrl-row"><span class="ctrl-label">ประตูหน้า &amp; Failover:</span>' +
+          '<div class="choice-group">' +
+          '<button type="button" class="btn btn-xs ' +
+          (inc.proxy1Online ? "btn-primary" : "btn-danger") +
+          '" id="inc-ctl-p1">Proxy-1: ' +
+          (inc.proxy1Online ? "เปิด" : "ดับ") +
+          "</button>" +
+          '<button type="button" class="btn btn-xs ' +
+          (inc.failoverEnabled ? "btn-primary" : "btn-ghost") +
+          '" id="inc-ctl-fo">Keepalived VIP: ' +
+          (inc.failoverEnabled ? "เปิด" : "ปิด") +
+          "</button>" +
+          '<button type="button" class="btn btn-xs ' +
+          (!inc.tlsExpired ? "btn-primary" : "btn-danger") +
+          '" id="inc-ctl-tls">' +
+          (!inc.tlsExpired ? "TLS Cert: ปกติ" : "TLS หมดอายุ (กดต่ออายุ ACME)") +
+          "</button></div></div>" +
+          '<div class="ctrl-row"><span class="ctrl-label">ฟีเจอร์ป้องกัน &amp; ประสิทธิภาพ:</span>' +
+          '<div class="choice-group">' +
+          '<button type="button" class="btn btn-xs ' +
+          (inc.healthCheck ? "btn-primary" : "btn-ghost") +
+          '" id="inc-ctl-hc">Health Check: ' +
+          (inc.healthCheck ? "เปิด" : "ปิด") +
+          "</button>" +
+          '<button type="button" class="btn btn-xs ' +
+          (inc.cacheEnabled ? "btn-primary" : "btn-ghost") +
+          '" id="inc-ctl-cache">Caching: ' +
+          (inc.cacheEnabled ? "เปิด" : "ปิด") +
+          "</button>" +
+          '<button type="button" class="btn btn-xs ' +
+          (inc.rateLimitEnabled ? "btn-primary" : "btn-ghost") +
+          '" id="inc-ctl-rl">Rate Limit: ' +
+          (inc.rateLimitEnabled ? "เปิด" : "ปิด") +
+          "</button>" +
+          '<button type="button" class="btn btn-xs ' +
+          (inc.wafEnabled ? "btn-primary" : "btn-ghost") +
+          '" id="inc-ctl-waf">WAF (Layer 7): ' +
+          (inc.wafEnabled ? "เปิด" : "ปิด") +
+          "</button>" +
+          '<button type="button" class="btn btn-xs ' +
+          (inc.gzipEnabled ? "btn-primary" : "btn-ghost") +
+          '" id="inc-ctl-gzip">Gzip: ' +
+          (inc.gzipEnabled ? "on" : "off") +
+          "</button></div></div>" +
+          '<div class="ctrl-row"><span class="ctrl-label">โหนดหลังบ้าน:</span>' +
+          '<div class="choice-group">' +
+          [0, 1, 2]
+            .map(function (i) {
+              var on = inc.webNodes && inc.webNodes[i];
+              return (
+                '<button type="button" class="btn btn-xs ' +
+                (on ? "btn-primary" : "btn-danger") +
+                '" data-inc-web="' +
+                i +
+                '">web-' +
+                (i + 1) +
+                ": " +
+                (on ? "เปิด" : "ดับ") +
+                "</button>"
+              );
+            })
+            .join("") +
+          "</div></div>";
+        bodyEl.appendChild(cCard);
+
+        function bindIncToggle(sel, fn) {
+          var b = cCard.querySelector(sel);
+          if (b) {
+            b.addEventListener("click", function () {
+              SOUND.playClick();
+              fn();
+              saveState();
+              renderIncidentWorkspace();
+              refreshVisualMonitors();
+            });
+          }
+        }
+
+        bindIncToggle("#inc-ctl-p1", function () {
+          inc.proxy1Online = !inc.proxy1Online;
+          inc.discovered.service = true;
+        });
+        bindIncToggle("#inc-ctl-fo", function () {
+          inc.failoverEnabled = !inc.failoverEnabled;
+          inc.discovered.service = true;
+        });
+        bindIncToggle("#inc-ctl-tls", function () {
+          inc.tlsExpired = false;
+          inc.discovered.headers = true;
+        });
+        bindIncToggle("#inc-ctl-hc", function () {
+          inc.healthCheck = !inc.healthCheck;
+        });
+        bindIncToggle("#inc-ctl-cache", function () {
+          inc.cacheEnabled = !inc.cacheEnabled;
+        });
+        bindIncToggle("#inc-ctl-rl", function () {
+          inc.rateLimitEnabled = !inc.rateLimitEnabled;
+        });
+        bindIncToggle("#inc-ctl-waf", function () {
+          inc.wafEnabled = !inc.wafEnabled;
+        });
+        bindIncToggle("#inc-ctl-gzip", function () {
+          inc.gzipEnabled = !inc.gzipEnabled;
+        });
+        cCard.querySelectorAll("[data-inc-web]").forEach(function (wb) {
+          wb.addEventListener("click", function () {
+            var idx = parseInt(wb.getAttribute("data-inc-web"), 10);
+            inc.webNodes[idx] = !inc.webNodes[idx];
+            inc.discovered.service = true;
+            SOUND.playClick();
+            saveState();
+            renderIncidentWorkspace();
+            refreshVisualMonitors();
+          });
+        });
+      }
+    }
+
+    if (diagEl && incDef.diagnosis) {
+      diagEl.innerHTML = "";
+      var diagStore = {};
+      if (typeof prog.diagnosisAnswer === "number") {
+        diagStore[incDef.diagnosis.id] = prog.diagnosisAnswer;
+      }
+      diagEl.appendChild(
+        renderQuizCard(incDef.diagnosis, diagStore, function (_qId, chosen) {
+          if (typeof prog.diagnosisAnswer === "number") return;
+          prog.diagnosisAnswer = chosen;
+          if (chosen === incDef.diagnosis.correctIndex) {
+            SOUND.playQuizRight();
+            awardXp("inc-diag:" + incDef.id, incDef.xpDiag || 40, "+" + (incDef.xpDiag || 40) + " XP · วินิจฉัยถูก", "ok");
+          } else {
+            SOUND.playQuizWrong();
+          }
+          saveState();
+          renderIncidentWorkspace();
+        })
+      );
+    }
+
+    if (verifyFb) {
+      if (inc.verifyMsg) {
+        verifyFb.hidden = false;
+        verifyFb.className = "notice-banner " + (inc.verifyOk ? "is-ok" : "is-warn");
+        verifyFb.textContent = inc.verifyMsg;
+      } else {
+        verifyFb.hidden = true;
+      }
+    }
+
+    if (nextBtn) {
+      var listAll = DATA.incidents || [];
+      var idxCurr = listAll.indexOf(incDef);
+      nextBtn.hidden = prog.status !== "solved";
+      nextBtn.textContent = idxCurr >= listAll.length - 1 ? "กลับรายการเคส" : "เคสถัดไป";
+    }
+
+    if (hintBtn && hintBox) {
+      var hints = incDef.hints || [];
+      var shown = Math.min(hints.length, prog.hintCount || 0);
+      hintBtn.textContent = "ขอคำใบ้ (" + shown + "/" + hints.length + ")";
+      hintBtn.disabled = shown >= hints.length;
+      if (shown > 0) {
+        hintBox.hidden = false;
+        hintBox.innerHTML = hints
+          .slice(0, shown)
+          .map(function (h) {
+            return "<div>" + escapeHtml(h) + "</div>";
+          })
+          .join("");
+      } else {
+        hintBox.hidden = true;
+      }
+    }
+  }
+
+  // Drawers & Modals
+  function renderGlossary() {
+    var body = byId("glossary-body");
+    if (!body) return;
+    body.innerHTML = DATA.gameMeta.glossary
+      .map(function (g) {
+        return '<div class="glossary-item"><strong>' + escapeHtml(g.term) + '</strong><p class="muted-text">' + escapeHtml(g.desc) + "</p></div>";
+      })
+      .join("");
+  }
+
+  function renderLogbook() {
+    var body = byId("logbook-body");
+    if (!body) return;
+    body.innerHTML = DATA.crashCatalog
+      .map(function (item) {
+        var unlocked = state.unlockedCrashes.indexOf(item.id) !== -1;
+        return (
+          '<div class="logbook-card' +
+          (unlocked ? "" : " is-locked") +
+          '">' +
+          '<div class="logbook-head">' +
+          '<span class="logbook-code">' +
+          escapeHtml(item.code) +
+          " · " +
+          escapeHtml(item.stageRef) +
+          "</span>" +
+          '<span class="severity-tag is-' +
+          escapeHtml(item.severity) +
+          '">' +
+          (unlocked ? "ปลดล็อกแล้ว" : "ยังไม่พบอาการ") +
+          "</span></div>" +
+          "<strong>" +
+          escapeHtml(unlocked ? item.title : "อาการเว็บล่มปริศนา (" + item.stageRef + ")") +
+          "</strong>" +
+          (unlocked
+            ? '<p class="muted-text"><strong>อาการ:</strong> ' +
+              escapeHtml(item.symptom) +
+              "</p>" +
+              '<p class="muted-text"><strong>สาเหตุ:</strong> ' +
+              escapeHtml(item.cause) +
+              "</p>" +
+              '<p class="muted-text"><strong>ทางแก้:</strong> ' +
+              escapeHtml(item.prevention) +
+              "</p>"
+            : '<p class="muted-text">ทดลองทำผิดพลาดหรือกดโจมตีใน ' + escapeHtml(item.stageRef) + " เพื่อเก็บข้อมูล</p>") +
+          "</div>"
+        );
+      })
+      .join("");
+  }
+
+  function exportSummaryJson() {
+    var payload = {
+      exportedAt: new Date().toISOString(),
+      schemaVersion: DATA.schemaVersion,
+      unlockedCrashes: state.unlockedCrashes,
+      preTestAnswers: state.preTestAnswers,
+      postTestAnswers: state.postTestAnswers,
+      capstoneAnswers: state.capstoneAnswers,
+      capstoneMotto: state.capstoneMotto,
+      surveyRatings: state.surveyRatings,
+      stageProgress: state.stageProgress,
+      incidentProgress: state.incidentProgress
+    };
+    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "how-to-crash-summary.json";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    var fb = byId("export-feedback");
+    if (fb) fb.textContent = "ดาวน์โหลดไฟล์ how-to-crash-summary.json เรียบร้อย";
+  }
+
+  // Global Event Binding
+  function bindGlobalEvents() {
+    var chk = byId("chk-disclaimer");
+    if (chk) {
+      chk.addEventListener("change", function () {
+        state.disclaimerAccepted = chk.checked;
+        saveState();
+        renderLanding();
+        renderStepper();
+      });
+    }
+
+    var mapHeroBtn = byId("btn-open-map");
+    if (mapHeroBtn) {
+      mapHeroBtn.addEventListener("click", function () {
+        if (!state.disclaimerAccepted) return;
+        SOUND.playClick();
+        setView("map");
+      });
+    }
+
+    var mapTopBtn = byId("btn-map");
+    if (mapTopBtn) {
+      mapTopBtn.addEventListener("click", function () {
+        if (!state.disclaimerAccepted || state.preTestStatus === "pending") return;
+        SOUND.playClick();
+        setView("map");
+      });
+    }
+
+    var soundBtn = byId("btn-sound");
+    if (soundBtn) {
+      soundBtn.addEventListener("click", function () {
+        state.soundEnabled = state.soundEnabled === false;
+        renderSoundToggle();
+        saveState();
+        if (state.soundEnabled) SOUND.playClick();
+      });
+    }
+
+    var resumeBtn = byId("btn-resume-game");
+    if (resumeBtn) {
+      resumeBtn.addEventListener("click", function () {
+        if (!state.disclaimerAccepted) return;
+        SOUND.playClick();
+        openStage(state.currentStageIndex || 0, state.activeSubPage || 0);
+      });
+    }
+
+    var preBtn = byId("btn-start-pretest");
+    if (preBtn) {
+      preBtn.addEventListener("click", function () {
+        if (!state.disclaimerAccepted) return;
+        SOUND.playClick();
+        setView("pretest");
+      });
+    }
+
+    var preAccept = byId("btn-pretest-accept");
+    if (preAccept) {
+      preAccept.addEventListener("click", function () {
+        SOUND.playClick();
+        state.preTestStatus = "active";
+        saveState();
+        renderPreTest();
+        renderStepper();
+      });
+    }
+
+    var preDecline = byId("btn-pretest-decline");
+    if (preDecline) {
+      preDecline.addEventListener("click", function () {
+        SOUND.playClick();
+        state.preTestStatus = "skipped";
+        saveState();
+        setView("map");
+      });
+    }
+
+    var preSkip = byId("btn-pretest-skip");
+    if (preSkip) {
+      preSkip.addEventListener("click", function () {
+        SOUND.playClick();
+        state.preTestStatus = "skipped";
+        saveState();
+        setView("map");
+      });
+    }
+
+    var preCont = byId("btn-pretest-continue");
+    if (preCont) {
+      preCont.addEventListener("click", function () {
+        SOUND.playClick();
+        state.preTestStatus = "done";
+        saveState();
+        setView("map");
+      });
+    }
+
+    var skipStageBtn = byId("btn-skip-stage");
+    if (skipStageBtn) {
+      skipStageBtn.addEventListener("click", function () {
+        var stage = DATA.stages[state.currentStageIndex];
+        if (!stage || !stage.skippable) return;
+        state.stageProgress[stage.id].status = "skipped";
+        saveState();
+        if (state.currentStageIndex + 1 < DATA.stages.length) {
+          openStage(state.currentStageIndex + 1, 0);
+        } else {
+          setView("summary");
+        }
+      });
+    }
+
+    var subPrev = byId("btn-sub-prev");
+    if (subPrev) {
+      subPrev.addEventListener("click", function () {
+        if (state.activeSubPage > 0) {
+          SOUND.playClick();
+          state.activeSubPage -= 1;
+          saveState();
+          scrollToTop();
+          renderStagePage();
+          refreshVisualMonitors();
+        }
+      });
+    }
+
+    var subNext = byId("btn-sub-next");
+    if (subNext) {
+      subNext.addEventListener("click", function () {
+        var stage = DATA.stages[state.currentStageIndex];
+        var nextIdx = state.activeSubPage + 1;
+        if (nextIdx < stage.subPages.length) {
+          if (!canEnterSubPage(stage, nextIdx)) return;
+          SOUND.playClick();
+          state.activeSubPage = nextIdx;
+          saveState();
+          scrollToTop();
+          renderStagePage();
+          refreshVisualMonitors();
+        } else {
+          var prog = state.stageProgress[stage.id];
+          var ready = prog.status === "skipped" || (objectivesDone(stage) && allStageQuizAnswered(stage));
+          if (!ready) return;
+          if (objectivesDone(stage) && allStageQuizAnswered(stage)) prog.status = "done";
+          SOUND.playStageClear();
+          saveState();
+          if (state.currentStageIndex + 1 < DATA.stages.length) {
+            openStage(state.currentStageIndex + 1, 0);
+          } else {
+            var postAllDone = DATA.postTest.every(function (q) {
+              return typeof state.postTestAnswers[q.id] === "number";
+            });
+            if (!postAllDone) state.summaryStep = "posttest";
+            saveState();
+            setView("summary");
+          }
+        }
+      });
+    }
+
+    var hintBtn = byId("btn-hint");
+    if (hintBtn) {
+      hintBtn.addEventListener("click", function () {
+        var stage = DATA.stages[state.currentStageIndex];
+        var sub = stage.subPages[state.activeSubPage];
+        if (!sub || !sub.hints) return;
+        var prog = state.stageProgress[stage.id];
+        var key = stage.id + ":" + sub.id;
+        var curr = (prog.hintIndex && prog.hintIndex[key]) || 0;
+        if (curr < sub.hints.length) {
+          prog.hintIndex[key] = curr + 1;
+          saveState();
+          renderHintArea(stage, sub);
+        }
+      });
+    }
+
+    var tabB = byId("tab-monitor-browser");
+    var tabF = byId("tab-monitor-feed");
+    if (tabB) {
+      tabB.addEventListener("click", function () {
+        state.monitorTab = "browser";
+        saveState();
+        renderMonitorTabs();
+      });
+    }
+    if (tabF) {
+      tabF.addEventListener("click", function () {
+        state.monitorTab = "feed";
+        saveState();
+        renderMonitorTabs();
+      });
+    }
+
+    // Drawers & Modals
+    var glDrawer = byId("glossary-drawer");
+    var lbDrawer = byId("logbook-drawer");
+    var rsModal = byId("reset-modal");
+    var rsStageModal = byId("reset-stage-modal");
+
+    byId("btn-glossary").addEventListener("click", function () {
+      renderGlossary();
+      glDrawer.hidden = false;
+    });
+    byId("btn-glossary-close").addEventListener("click", function () {
+      glDrawer.hidden = true;
+    });
+    glDrawer.addEventListener("click", function (e) {
+      if (e.target === glDrawer) glDrawer.hidden = true;
+    });
+
+    byId("btn-logbook").addEventListener("click", function () {
+      renderLogbook();
+      lbDrawer.hidden = false;
+    });
+    byId("btn-logbook-close").addEventListener("click", function () {
+      lbDrawer.hidden = true;
+    });
+    lbDrawer.addEventListener("click", function (e) {
+      if (e.target === lbDrawer) lbDrawer.hidden = true;
+    });
+
+    function openResetConfirm() {
+      rsModal.hidden = false;
+    }
+
+    byId("btn-reset").addEventListener("click", openResetConfirm);
+    byId("btn-summary-restart").addEventListener("click", openResetConfirm);
+    byId("btn-reset-cancel").addEventListener("click", function () {
+      rsModal.hidden = true;
+    });
+    rsModal.addEventListener("click", function (e) {
+      if (e.target === rsModal) rsModal.hidden = true;
+    });
+    byId("btn-reset-confirm").addEventListener("click", function () {
+      rsModal.hidden = true;
+      stopSimulationLoop();
+      pendingQuizChoices = {};
+      pendingTerminalDrafts = {};
+      state = createInitialState();
+      saveState();
+      setView("landing");
+    });
+
+    var rsStageBtn = byId("btn-reset-stage");
+    if (rsStageBtn && rsStageModal) {
+      rsStageBtn.addEventListener("click", function () {
+        SOUND.playClick();
+        var st = DATA.stages[state.currentStageIndex];
+        var desc = byId("reset-stage-modal-desc");
+        if (desc && st) {
+          desc.textContent =
+            "คืนค่าอุปกรณ์ โหนด และการตั้งค่าในด่านที่ " +
+            st.order +
+            " กลับเป็นค่าเริ่มต้น (ภารกิจที่ผ่านแล้ว, XP, บันทึกเว็บล่ม และคำตอบ Quiz ที่ยืนยันแล้วจะไม่หาย)";
+        }
+        rsStageModal.hidden = false;
+      });
+    }
+    var rsStageCancel = byId("btn-reset-stage-cancel");
+    if (rsStageCancel && rsStageModal) {
+      rsStageCancel.addEventListener("click", function () {
+        rsStageModal.hidden = true;
+      });
+    }
+    if (rsStageModal) {
+      rsStageModal.addEventListener("click", function (e) {
+        if (e.target === rsStageModal) rsStageModal.hidden = true;
+      });
+    }
+    var rsStageConfirm = byId("btn-reset-stage-confirm");
+    if (rsStageConfirm && rsStageModal) {
+      rsStageConfirm.addEventListener("click", function () {
+        rsStageModal.hidden = true;
+        var st = DATA.stages[state.currentStageIndex];
+        if (!st) return;
+        SOUND.playClick();
+        resetStageState(st.id);
+        renderStagePage();
+        refreshVisualMonitors();
+        showToast("รีเซ็ตด่านที่ " + st.order + " แล้ว", "คืนค่าอุปกรณ์กลับเป็นค่าเริ่มต้นพร้อมทดลองใหม่", "accent");
+      });
+    }
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") {
+        glDrawer.hidden = true;
+        lbDrawer.hidden = true;
+        rsModal.hidden = true;
+        if (rsStageModal) rsStageModal.hidden = true;
+      }
+    });
+
+    // Summary Stepper Events
+    var postNextBtn = byId("btn-posttest-next");
+    if (postNextBtn) {
+      postNextBtn.addEventListener("click", function () {
+        var postOk = DATA.postTest.every(function (q) {
+          return typeof state.postTestAnswers[q.id] === "number";
+        });
+        if (!postOk) return;
+        SOUND.playClick();
+        state.summaryStep = state.capstoneStatus !== "pending" ? "report" : "capstone-prompt";
+        saveState();
+        scrollToTop();
+        renderSummary();
+      });
+    }
+
+    var capAcceptBtn = byId("btn-capstone-accept");
+    if (capAcceptBtn) {
+      capAcceptBtn.addEventListener("click", function () {
+        SOUND.playClick();
+        state.capstoneStatus = "active";
+        state.summaryStep = "capstone";
+        saveState();
+        scrollToTop();
+        renderSummary();
+      });
+    }
+
+    function skipCapstoneToReport() {
+      SOUND.playClick();
+      state.capstoneStatus = "skipped";
+      state.summaryStep = "report";
+      saveState();
+      scrollToTop();
+      renderSummary();
+    }
+
+    var capDeclineBtn = byId("btn-capstone-decline");
+    if (capDeclineBtn) capDeclineBtn.addEventListener("click", skipCapstoneToReport);
+
+    var capSkipBtn = byId("btn-capstone-skip");
+    if (capSkipBtn) capSkipBtn.addEventListener("click", skipCapstoneToReport);
+
+    var capFinishBtn = byId("btn-capstone-finish");
+    if (capFinishBtn) {
+      capFinishBtn.addEventListener("click", function () {
+        var capOk = DATA.capstone.every(function (c) {
+          return typeof state.capstoneAnswers[c.id] === "number";
+        });
+        if (!capOk) return;
+        SOUND.playClick();
+        state.capstoneStatus = "done";
+        state.summaryStep = "report";
+        saveState();
+        scrollToTop();
+        renderSummary();
+      });
+    }
+
+    var reviewPostBtn = byId("btn-review-posttest");
+    if (reviewPostBtn) {
+      reviewPostBtn.addEventListener("click", function () {
+        SOUND.playClick();
+        state.summaryStep = "posttest";
+        saveState();
+        scrollToTop();
+        renderSummary();
+      });
+    }
+
+    var doCapBtn = byId("btn-do-capstone");
+    if (doCapBtn) {
+      doCapBtn.addEventListener("click", function () {
+        SOUND.playClick();
+        state.summaryStep = "capstone";
+        saveState();
+        scrollToTop();
+        renderSummary();
+      });
+    }
+
+    byId("btn-open-sandbox").addEventListener("click", function () {
+      if (!allStagesDoneOrSkipped()) return;
+      setView("sandbox");
+    });
+    var openIncBtn = byId("btn-open-incidents");
+    if (openIncBtn) {
+      openIncBtn.addEventListener("click", function () {
+        SOUND.playClick();
+        state.activeIncidentId = null;
+        setView("incidents");
+      });
+    }
+    byId("btn-sandbox-back").addEventListener("click", function () {
+      state.summaryStep = "report";
+      saveState();
+      setView("summary");
+    });
+    byId("btn-export-json").addEventListener("click", exportSummaryJson);
+
+    // Mystery Incident View Events
+    var incBackBtn = byId("btn-inc-back-lobby");
+    if (incBackBtn) {
+      incBackBtn.addEventListener("click", function () {
+        SOUND.playClick();
+        state.activeIncidentId = null;
+        saveState();
+        renderIncidentsView();
+      });
+    }
+    var incResetBtn = byId("btn-inc-reset");
+    if (incResetBtn) {
+      incResetBtn.addEventListener("click", function () {
+        if (!state.activeIncidentId) return;
+        SOUND.playClick();
+        resetIncidentState(state.activeIncidentId);
+        renderIncidentWorkspace();
+        refreshVisualMonitors();
+      });
+    }
+    ["terminal", "config", "controls"].forEach(function (tId) {
+      var tb = byId("tab-inc-" + tId);
+      if (tb) {
+        tb.addEventListener("click", function () {
+          SOUND.playClick();
+          state.activeIncidentTab = tId;
+          saveState();
+          renderIncidentWorkspace();
+        });
+      }
+    });
+    var incHintBtn = byId("btn-inc-hint");
+    if (incHintBtn) {
+      incHintBtn.addEventListener("click", function () {
+        var incDef = getActiveIncidentDef();
+        var prog = incDef && state.incidentProgress && state.incidentProgress[incDef.id];
+        if (!incDef || !prog) return;
+        var total = (incDef.hints || []).length;
+        if ((prog.hintCount || 0) < total) {
+          prog.hintCount = (prog.hintCount || 0) + 1;
+          saveState();
+          renderIncidentWorkspace();
+        }
+      });
+    }
+    var incVerifyBtn = byId("btn-inc-verify");
+    if (incVerifyBtn) {
+      incVerifyBtn.addEventListener("click", function () {
+        var incDef = getActiveIncidentDef();
+        var inc = incDef && state.incidentStates && state.incidentStates[incDef.id];
+        var prog = incDef && state.incidentProgress && state.incidentProgress[incDef.id];
+        if (!incDef || !inc || !prog) return;
+        var resCheck = verifyIncidentRecovery(incDef, inc);
+        if (!resCheck.ok) {
+          prog.failCount = (prog.failCount || 0) + 1;
+          SOUND.playQuizWrong();
+          inc.verifyOk = false;
+          inc.verifyMsg = "ยังแก้ไม่ครบ: " + resCheck.missing.join(" / ");
+        } else if (typeof prog.diagnosisAnswer !== "number") {
+          SOUND.playClick();
+          inc.verifyOk = false;
+          inc.verifyMsg = "กู้ระบบกลับมาปกติแล้ว กรุณายืนยันคำตอบสมมติฐานสาเหตุหลักด้านบนเพื่อปิดเคส";
+        } else {
+          prog.status = "solved";
+          inc.verifyOk = true;
+          inc.verifyMsg = "ปิดเคส " + incDef.code + " สำเร็จ ระบบกลับมาเสถียร 100%";
+          SOUND.playStageClear();
+          awardXp("inc:" + incDef.id, incDef.xpSolve || 80, "+" + (incDef.xpSolve || 80) + " XP · ปิดเคส " + incDef.code, "ok");
+          showToast("ปิดเคส " + incDef.code + " สำเร็จ", incDef.title, "ok");
+        }
+        saveState();
+        renderIncidentWorkspace();
+        refreshVisualMonitors();
+      });
+    }
+    var incNextBtn = byId("btn-inc-next");
+    if (incNextBtn) {
+      incNextBtn.addEventListener("click", function () {
+        var listAll = DATA.incidents || [];
+        var curr = listAll.indexOf(getActiveIncidentDef());
+        SOUND.playClick();
+        if (curr >= 0 && curr + 1 < listAll.length) {
+          state.activeIncidentId = listAll[curr + 1].id;
+          state.activeIncidentTab = "terminal";
+          state.browserPath = "/";
+          saveState();
+          scrollToTop();
+          renderIncidentsView();
+          refreshVisualMonitors();
+        } else {
+          state.activeIncidentId = null;
+          saveState();
+          scrollToTop();
+          renderIncidentsView();
+        }
+      });
+    }
+  }
+
+  function init() {
+    bindGlobalEvents();
+    renderSoundToggle();
+    renderXpHud();
+    updateTopbarLogbookCount();
+    saveState();
+
+    // Respect initial view restoration cleanly
+    if (!state.disclaimerAccepted) {
+      setView("landing");
+    } else if (state.view === "pretest") {
+      setView("pretest");
+    } else if (state.view === "incidents" && state.preTestStatus !== "pending") {
+      setView("incidents");
+    } else if (state.view === "map" && state.preTestStatus !== "pending") {
+      setView("map");
+    } else if (state.view === "sandbox" && allStagesDoneOrSkipped()) {
+      setView("sandbox");
+    } else if (state.view === "summary" && allStagesDoneOrSkipped()) {
+      setView("summary");
+    } else if (state.view === "stage" && canOpenStage(state.currentStageIndex || 0)) {
+      setView("stage");
+    } else {
+      setView("landing");
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})(window);

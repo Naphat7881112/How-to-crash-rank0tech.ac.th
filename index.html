@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none';">
+  <title>How to crash rank0tech.ac.th</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="js/data.js"></script>
+  <script defer src="js/sound.js"></script>
+  <script defer src="js/topology.js"></script>
+  <script defer src="js/browser-preview.js"></script>
+  <script defer src="js/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-text">
+        <span class="brand-title">How to crash rank0tech.ac.th</span>
+        <span class="brand-sub">Reverse Proxy &amp; High Availability Lab</span>
+      </div>
+    </div>
+
+    <nav class="stepper" id="stage-stepper" aria-label="ความคืบหน้าด่าน"></nav>
+
+    <div class="topbar-actions">
+      <span id="storage-warning" class="storage-pill" hidden>บันทึกชั่วคราวในหน่วยความจำ</span>
+      <div class="xp-pill" id="hud-xp-pill" title="ยศและค่าประสบการณ์จากการทดลองและกู้ระบบ">
+        <span class="xp-rank" id="hud-rank-label">Script Kiddie</span>
+        <span class="xp-val tabular" id="hud-xp-value">0 XP</span>
+        <span class="xp-mini-track"><span class="xp-mini-fill" id="hud-xp-fill"></span></span>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-map">แผนที่</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-sound" aria-pressed="true" title="เปิดหรือปิดเสียงเอฟเฟกต์">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M2.5 6.2H5.2L8.8 3.2V12.8L5.2 9.8H2.5V6.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M11.3 5.4C12.1 6.1 12.6 7 12.6 8C12.6 9 12.1 9.9 11.3 10.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+        <span id="sound-btn-label">เสียง: เปิด</span>
+      </button>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-logbook">
+        <span>บันทึกเว็บล่ม</span>
+        <span class="count-pill" id="logbook-count">0/8</span>
+      </button>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-glossary">คำศัพท์</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-reset">เริ่มใหม่</button>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <!-- Landing View -->
+    <section id="view-landing" class="view-section">
+      <div class="hero-card">
+        <div class="hero-eyebrow">มหาวิทยาลัยเทคโนโลยีอันดับ 0 ของประเทศไทย · Offline Lab</div>
+        <h1>ลองทำให้เว็บมหาลัยล่ม แล้วฝึกกู้ระบบกลับมา</h1>
+        <p class="hero-lead">
+          แต่ละด่านเริ่มจากลอง <strong>ทำให้เว็บล่มก่อน</strong> เพื่อดูอาการ Error ทั้ง 8 แบบบนเว็บจำลอง <code>rank0tech.ac.th</code> แล้วค่อยลงมือ <strong>แก้และกู้ระบบกลับคืน</strong>
+        </p>
+
+        <div class="hero-grid">
+          <div class="hero-stat-box">
+            <span class="hero-stat-num">01</span>
+            <span class="stat-label">6 โซนทดลองจริง</span>
+            <span class="stat-value">DNS, HTTP, Proxy, Nginx, LB &amp; SPOF</span>
+          </div>
+          <div class="hero-stat-box">
+            <span class="hero-stat-num">02</span>
+            <span class="stat-label">บันทึกเว็บล่ม</span>
+            <span class="stat-value">เก็บอาการพังครบ 8 รูปแบบ + มินิเบราว์เซอร์สด</span>
+          </div>
+          <div class="hero-stat-box">
+            <span class="hero-stat-num">03</span>
+            <span class="stat-label">โหมด Sandbox หลังจบ</span>
+            <span class="stat-value">เปิด-ปิดโหนด คุมบอท และจูนคลัสเตอร์ได้อย่างอิสระ</span>
+          </div>
+        </div>
+
+        <label class="disclaimer-check">
+          <input type="checkbox" id="chk-disclaimer">
+          <span>ฉันเข้าใจว่าพื้นที่นี้เป็นการจำลองเพื่อการศึกษาแบบปิด (100% Offline Sandbox) และอนุญาตเฉพาะโดเมน <code>rank0tech.ac.th</code> กับไอพี <code>203.0.113.10</code></span>
+        </label>
+
+        <div class="hero-actions">
+          <button type="button" class="btn btn-primary" id="btn-start-pretest" disabled>ยอมรับและดำเนินการต่อ</button>
+          <button type="button" class="btn btn-primary" id="btn-open-map" hidden>เข้าสู่แผนที่ภารกิจ</button>
+          <button type="button" class="btn btn-secondary" id="btn-resume-game" hidden>เล่นต่อจากเดิม</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Campaign Quest Map View -->
+    <section id="view-map" class="view-section" hidden>
+      <div class="campaign-map-container">
+        <div class="map-hud-banner" id="map-hud-banner"></div>
+        <div class="campaign-map-grid" id="campaign-map-grid"></div>
+      </div>
+    </section>
+
+    <!-- Pre-test View -->
+    <section id="view-pretest" class="view-section" hidden>
+      <div class="assessment-card">
+        <div id="pretest-prompt">
+          <div class="section-header">
+            <span class="stage-badge">Pre-Test</span>
+            <h2>ต้องการทำแบบทดสอบก่อนเรียนไหม</h2>
+            <p class="muted-text">มีทั้งหมด 4 ข้อ ใช้เวลาประมาณ 1 นาที เพื่อเช็กพื้นฐานก่อนเริ่มเล่นและเทียบคะแนนหลังจบ (กดเลือกคำตอบก่อนแล้วค่อยยืนยันได้ทีละข้อ)</p>
+          </div>
+          <div class="choice-prompt-actions">
+            <button type="button" class="btn btn-primary" id="btn-pretest-accept">ทำแบบทดสอบก่อนเรียน (4 ข้อ)</button>
+            <button type="button" class="btn btn-ghost" id="btn-pretest-decline">ไม่ทำ ข้ามไปแผนที่ภารกิจ</button>
+          </div>
+        </div>
+        <div id="pretest-body" hidden>
+          <div class="section-header">
+            <span class="stage-badge">Pre-Test</span>
+            <h2>แบบประเมินก่อนเรียน (4 ข้อ · เลือกก่อนแล้วยืนยันทีละข้อ)</h2>
+            <p class="muted-text">ใช้วัดระดับความเข้าใจพื้นฐานก่อนเริ่มทดลองพังและซ่อมเว็บมหาลัยจำลอง</p>
+          </div>
+          <div id="pretest-questions" class="quiz-list"></div>
+          <div id="pretest-result" class="result-banner" hidden aria-live="polite"></div>
+          <div class="assessment-footer">
+            <button type="button" class="btn btn-ghost" id="btn-pretest-skip">ข้ามไปแผนที่ภารกิจ</button>
+            <button type="button" class="btn btn-primary" id="btn-pretest-continue" hidden>ไปที่แผนที่ภารกิจ</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Stage Split View -->
+    <section id="view-stage" class="view-section split-layout" hidden>
+      <!-- Left Column: Telemetry + Interactive SVG Topology + Monitor Tabs -->
+      <aside class="panel panel-left" id="topology-panel">
+        <div class="panel-header">
+          <span class="panel-title">สถาปัตยกรรมและการเฝ้าระวังสด</span>
+          <span class="panel-sub" id="topology-stage-label">ด่าน 1</span>
+        </div>
+
+        <div class="telemetry-strip" aria-label="สถานะระบบแบบเรียลไทม์">
+          <div class="telemetry-cell">
+            <span class="telemetry-label">Uptime</span>
+            <span class="telemetry-val tabular" id="telemetry-uptime">100%</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-label">ผู้ได้รับผลกระทบ</span>
+            <span class="telemetry-val tabular" id="telemetry-affected">0 คน</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-label">Logbook</span>
+            <span class="telemetry-val tabular" id="telemetry-crashes">0/8</span>
+          </div>
+        </div>
+
+        <div class="service-bar" id="service-status-bar"></div>
+
+        <div class="svg-frame" id="stage-svg-frame">
+          <div id="fx-float-layer" class="fx-float-layer" aria-hidden="true"></div>
+          <svg id="topology-svg" class="topology-svg" viewBox="0 0 760 360" aria-label="แผนผังการทำงานของเครือข่าย"></svg>
+          <p class="topology-caption" id="topology-caption" aria-live="polite">
+            สถานะเครือข่ายกำลังรอคำสั่งแรกของคุณ
+          </p>
+        </div>
+
+        <div class="monitor-box">
+          <div class="monitor-tabs" role="tablist">
+            <button type="button" class="monitor-tab is-active" id="tab-monitor-browser" role="tab" aria-selected="true">
+              เว็บจำลอง rank0tech.ac.th
+            </button>
+            <button type="button" class="monitor-tab" id="tab-monitor-feed" role="tab" aria-selected="false">
+              Campus Live Feed
+            </button>
+          </div>
+          <div id="mini-browser-mount" class="monitor-pane"></div>
+          <div id="campus-feed-mount" class="monitor-pane" hidden></div>
+        </div>
+      </aside>
+
+      <!-- Right Column: Multi-Page Stage Workspace -->
+      <section class="panel panel-right" id="workspace-panel">
+        <div class="workspace-top">
+          <div class="workspace-meta">
+            <span class="stage-badge" id="stage-badge">ด่าน 1</span>
+            <div class="workspace-meta-actions">
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-reset-stage">รีเซ็ตด่านนี้</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-skip-stage" hidden>ข้ามด่านนี้ (พื้นฐาน)</button>
+            </div>
+          </div>
+          <h2 id="stage-title">ชื่อด่าน</h2>
+          <div class="substep-pills" id="stage-substeps" aria-label="ขั้นตอนย่อยในด่าน"></div>
+        </div>
+
+        <div id="stage-page-content" class="stage-page-body"></div>
+
+        <div class="hint-area" id="hint-row" hidden>
+          <div class="hint-controls">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-hint">ขอคำใบ้ (0/3)</button>
+            <span class="hint-nudge" id="hint-nudge" hidden>ติดขัดใช่ไหม ลองกดขอคำใบ้ทีละขั้นได้</span>
+          </div>
+          <div class="hint-box" id="hint-box" hidden aria-live="polite"></div>
+        </div>
+
+        <footer class="workspace-footer">
+          <button type="button" class="btn btn-ghost" id="btn-sub-prev">ย้อนกลับ</button>
+          <span class="substep-counter tabular" id="substep-counter">1 / 4</span>
+          <button type="button" class="btn btn-primary" id="btn-sub-next">หน้าถัดไป</button>
+        </footer>
+      </section>
+    </section>
+
+    <!-- Summary & Post-Assessment View -->
+    <section id="view-summary" class="view-section" hidden>
+      <div class="summary-container">
+        <div id="summary-steps" class="summary-stepper" aria-label="ขั้นตอนสรุปผล"></div>
+
+        <div class="assessment-card" id="summary-step-posttest">
+          <div class="section-header">
+            <span class="stage-badge">ขั้นที่ 1 / 3 · Post-Test</span>
+            <h2>แบบประเมินหลังเรียน (4 ข้อ)</h2>
+            <p class="muted-text">กดเลือกคำตอบก่อนแล้วค่อยยืนยันทีละข้อ เพื่อเทียบกับผลก่อนเรียน</p>
+          </div>
+          <div id="posttest-questions" class="quiz-list"></div>
+          <div id="posttest-result" class="result-banner" hidden aria-live="polite"></div>
+          <div class="assessment-footer">
+            <span id="posttest-progress" class="muted-text"></span>
+            <button type="button" class="btn btn-primary" id="btn-posttest-next" disabled>ตอบให้ครบเพื่อไปต่อ (0/4)</button>
+          </div>
+        </div>
+
+        <div class="assessment-card" id="summary-step-capstone-prompt" hidden>
+          <div class="section-header">
+            <span class="stage-badge">ขั้นที่ 2 / 3 · Capstone</span>
+            <h2>ต้องการทำ Capstone Design Challenge ต่อไหม</h2>
+          </div>
+          <div id="capstone-prompt-score" class="result-banner"></div>
+          <p class="muted-text">โจทย์ออกแบบและไล่หาสาเหตุเว็บล่ม 2 ข้อ พร้อมช่องจดหลักป้องกันของตัวเอง (ไม่บังคับ ข้ามไปดูหน้าสรุปผลได้เลย)</p>
+          <div class="choice-prompt-actions">
+            <button type="button" class="btn btn-primary" id="btn-capstone-accept">ทำ Capstone ต่อ (2 ข้อ)</button>
+            <button type="button" class="btn btn-ghost" id="btn-capstone-decline">ไม่ทำ ไปหน้าสรุปผลเลย</button>
+          </div>
+        </div>
+
+        <div class="assessment-card" id="summary-step-capstone" hidden>
+          <div class="section-header">
+            <span class="stage-badge">ขั้นที่ 2 / 3 · Capstone</span>
+            <h2>Capstone Design Challenge (2 ข้อ)</h2>
+            <p class="muted-text">กดเลือกคำตอบก่อนแล้วค่อยยืนยันทีละข้อ</p>
+          </div>
+          <div id="capstone-form" class="quiz-list"></div>
+          <div class="motto-box">
+            <label for="capstone-motto">ข้อคิดหรือหลักป้องกันเว็บล่มที่คุณจะนำไปใช้จริง (ไม่บังคับ):</label>
+            <textarea id="capstone-motto" rows="2" placeholder="เช่น ห้ามเปิดพอร์ตหลังบ้านตรง และต้องซ้อม Failover ทุกครั้งหลังตั้งค่า"></textarea>
+          </div>
+          <div id="capstone-result" class="result-banner" hidden aria-live="polite"></div>
+          <div class="assessment-footer">
+            <button type="button" class="btn btn-ghost" id="btn-capstone-skip">ข้ามไปหน้าสรุปผล</button>
+            <button type="button" class="btn btn-primary" id="btn-capstone-finish" disabled>ไปหน้าสรุปผล</button>
+          </div>
+        </div>
+
+        <div id="summary-step-report" hidden>
+          <div class="assessment-card">
+            <div class="section-header">
+              <span class="stage-badge">ขั้นที่ 3 / 3 · สรุปผล</span>
+              <h2>สรุปการเรียนรู้และบันทึกเว็บล่ม</h2>
+              <p class="muted-text">สถิติทั้งหมดของคุณจากการทดสอบและทดลองแก้ระบบ</p>
+            </div>
+
+            <div id="summary-stats" class="summary-stats-grid"></div>
+            <div id="summary-capstone-note" class="notice-banner" hidden></div>
+
+            <div class="summary-actions-bar">
+              <button type="button" class="btn btn-primary" id="btn-open-sandbox">เปิด Chaos Sandbox อิสระ</button>
+              <button type="button" class="btn btn-secondary" id="btn-open-incidents">โหมดเคสปริศนา (5 คดี)</button>
+              <button type="button" class="btn btn-secondary" id="btn-export-json">ดาวน์โหลดผลลัพธ์ (.json)</button>
+              <button type="button" class="btn btn-ghost" id="btn-review-posttest">ทบทวน Post-Test</button>
+              <button type="button" class="btn btn-ghost" id="btn-do-capstone">ทำ Capstone เพิ่มเติม</button>
+              <button type="button" class="btn btn-ghost" id="btn-summary-restart">ล้างค่าเพื่อเล่นใหม่</button>
+            </div>
+            <div id="export-feedback" class="muted-text" aria-live="polite"></div>
+          </div>
+
+          <div class="assessment-card">
+            <h3>แบบสำรวจความพึงพอใจ (3 ข้อ)</h3>
+            <div id="survey-form" class="survey-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Post-Completion Chaos Sandbox View -->
+    <section id="view-sandbox" class="view-section split-layout" hidden>
+      <aside class="panel panel-left">
+        <div class="panel-header">
+          <span class="panel-title">Chaos Sandbox · ระบบเต็มรูปแบบ</span>
+          <button type="button" class="btn btn-ghost btn-xs" id="btn-sandbox-back">กลับหน้าสรุป</button>
+        </div>
+
+        <div class="telemetry-strip">
+          <div class="telemetry-cell">
+            <span class="telemetry-label">Uptime</span>
+            <span class="telemetry-val tabular" id="sandbox-telemetry-uptime">100%</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-label">ผู้ได้รับผลกระทบ</span>
+            <span class="telemetry-val tabular" id="sandbox-telemetry-affected">0 คน</span>
+          </div>
+        </div>
+
+        <div class="service-bar" id="sandbox-service-bar"></div>
+
+        <div class="svg-frame" id="sandbox-svg-frame">
+          <div id="sandbox-fx-float-layer" class="fx-float-layer" aria-hidden="true"></div>
+          <svg id="sandbox-topology-svg" class="topology-svg" viewBox="0 0 760 360" aria-label="แผนผังจำลอง Chaos Sandbox"></svg>
+          <p class="topology-caption" id="sandbox-topology-caption" aria-live="polite">
+            คลิกที่ Proxy-1 หรือ web-1..3 บนแผนผังเพื่อสลับสถานะเปิด-ปิดได้ทันที
+          </p>
+        </div>
+
+        <div class="monitor-box">
+          <div id="sandbox-browser-mount" class="monitor-pane"></div>
+          <div id="sandbox-feed-mount" class="monitor-pane"></div>
+        </div>
+      </aside>
+
+      <section class="panel panel-right">
+        <div class="workspace-top">
+          <span class="stage-badge">Chaos Sandbox</span>
+          <h2>ห้องทดลองอิสระ: ก่อกวนและป้องกันทั้งระบบ</h2>
+          <p class="muted-text">ทดลองเปลี่ยน DNS, ปิด-เปิดโหนด, ปรับทราฟฟิกผู้ใช้, ปล่อยบอท และเปิดเกราะป้องกันเพื่อดูผลกระทบจริงแบบทันที</p>
+        </div>
+        <div id="sandbox-controls" class="stage-page-body"></div>
+      </section>
+    </section>
+
+    <!-- Mystery Incident Detective View -->
+    <section id="view-incidents" class="view-section" hidden>
+      <div id="incident-lobby" class="campaign-map-container">
+        <div class="map-hud-banner" id="incident-lobby-banner"></div>
+        <div class="incident-lobby-grid" id="incident-lobby-grid"></div>
+      </div>
+
+      <div id="incident-workspace" class="split-layout" hidden>
+        <aside class="panel panel-left">
+          <div class="panel-header">
+            <span class="panel-title" id="incident-topo-title">แผนผังสืบสวนระบบจริง</span>
+            <button type="button" class="btn btn-ghost btn-xs" id="btn-inc-back-lobby">หน้ารายการเคส</button>
+          </div>
+
+          <div class="telemetry-strip">
+            <div class="telemetry-cell">
+              <span class="telemetry-label">Uptime</span>
+              <span class="telemetry-val tabular" id="inc-telemetry-uptime">0%</span>
+            </div>
+            <div class="telemetry-cell">
+              <span class="telemetry-label">ผู้ได้รับผลกระทบ</span>
+              <span class="telemetry-val tabular" id="inc-telemetry-affected">0 คน</span>
+            </div>
+            <div class="telemetry-cell">
+              <span class="telemetry-label">ปิดเคสแล้ว</span>
+              <span class="telemetry-val tabular" id="inc-telemetry-solved">0/5</span>
+            </div>
+          </div>
+
+          <div class="service-bar" id="inc-service-bar"></div>
+
+          <div class="svg-frame" id="inc-svg-frame">
+            <div id="inc-fx-float-layer" class="fx-float-layer" aria-hidden="true"></div>
+            <svg id="incident-topology-svg" class="topology-svg" viewBox="0 0 760 360" aria-label="แผนผังสืบสวนเคสปริศนา"></svg>
+            <p class="topology-caption" id="incident-topology-caption" aria-live="polite">
+              สืบหาต้นตอจากเทอร์มินัลและแผนผังเพื่อปลดล็อกหลักฐานทีละชั้น
+            </p>
+          </div>
+
+          <div class="monitor-box">
+            <div id="inc-browser-mount" class="monitor-pane"></div>
+          </div>
+        </aside>
+
+        <section class="panel panel-right">
+          <div class="workspace-top">
+            <div class="workspace-meta">
+              <div class="workspace-meta-actions">
+                <span class="stage-badge" id="inc-badge">INC-01</span>
+                <span class="diff-badge is-easy" id="inc-diff-badge">ง่าย</span>
+              </div>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-inc-reset">รีเซ็ตเคสนี้</button>
+            </div>
+            <h2 id="inc-title">ชื่อคดี</h2>
+            <div class="incident-ticket" id="inc-ticket"></div>
+            <div class="clue-strip" id="inc-clue-strip"></div>
+          </div>
+
+          <div class="incident-tabs" role="tablist">
+            <button type="button" class="incident-tab is-active" id="tab-inc-terminal" role="tab" aria-selected="true">เทอร์มินัล</button>
+            <button type="button" class="incident-tab" id="tab-inc-config" role="tab" aria-selected="false">nginx.conf</button>
+            <button type="button" class="incident-tab" id="tab-inc-controls" role="tab" aria-selected="false">แผงระบบ &amp; โหนด</button>
+          </div>
+
+          <div id="incident-tab-body" class="stage-page-body"></div>
+
+          <div id="inc-diagnosis-mount" class="inc-diagnosis-box"></div>
+
+          <div class="inc-verify-area">
+            <div id="inc-verify-feedback" class="notice-banner" hidden aria-live="polite"></div>
+            <div class="assessment-footer">
+              <button type="button" class="btn btn-primary" id="btn-inc-verify">ตรวจปิดเคส</button>
+              <button type="button" class="btn btn-secondary" id="btn-inc-next" hidden>เคสถัดไป</button>
+            </div>
+          </div>
+
+          <div class="hint-area" id="inc-hint-row">
+            <div class="hint-controls">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-inc-hint">ขอคำใบ้ (0/3)</button>
+            </div>
+            <div class="hint-box" id="inc-hint-box" hidden aria-live="polite"></div>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <!-- Reset Confirmation Modal -->
+  <div id="reset-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="reset-modal-title">
+    <div class="modal-card">
+      <h3 id="reset-modal-title">ยืนยันการล้างความคืบหน้าทั้งหมด</h3>
+      <p class="muted-text">การกดยืนยันจะลบคะแนน Pre-test, ภารกิจทุกด่าน, Quiz และบันทึกเว็บล่ม เพื่อกลับไปเริ่มใหม่ตั้งแต่ต้น</p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="btn-reset-cancel">ยกเลิก</button>
+        <button type="button" class="btn btn-danger" id="btn-reset-confirm">ยืนยันเริ่มใหม่</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Per-Stage Reset Confirmation Modal -->
+  <div id="reset-stage-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="reset-stage-modal-title">
+    <div class="modal-card">
+      <h3 id="reset-stage-modal-title">รีเซ็ตสถานะด่านนี้</h3>
+      <p class="muted-text" id="reset-stage-modal-desc">คืนค่าอุปกรณ์ โหนด และการตั้งค่าในด่านนี้กลับเป็นค่าเริ่มต้น (ภารกิจที่ผ่านแล้ว, XP, บันทึกเว็บล่ม และคำตอบ Quiz ที่ยืนยันแล้วจะไม่หาย)</p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="btn-reset-stage-cancel">ยกเลิก</button>
+        <button type="button" class="btn btn-danger" id="btn-reset-stage-confirm">ยืนยันรีเซ็ตด่าน</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Crash Logbook Drawer -->
+  <aside id="logbook-drawer" class="drawer-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="logbook-drawer-title">
+    <div class="drawer-panel">
+      <div class="drawer-header">
+        <h3 id="logbook-drawer-title">บันทึกเว็บล่ม (Crash Logbook 8/8)</h3>
+        <button type="button" class="btn btn-ghost btn-xs" id="btn-logbook-close" aria-label="ปิดบันทึกเว็บล่ม">ปิด</button>
+      </div>
+      <div id="logbook-body" class="drawer-body"></div>
+    </div>
+  </aside>
+
+  <!-- Glossary Drawer -->
+  <aside id="glossary-drawer" class="drawer-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="glossary-drawer-title">
+    <div class="drawer-panel">
+      <div class="drawer-header">
+        <h3 id="glossary-drawer-title">พจนานุกรมคำศัพท์เครือข่าย</h3>
+        <button type="button" class="btn btn-ghost btn-xs" id="btn-glossary-close" aria-label="ปิดคำศัพท์">ปิด</button>
+      </div>
+      <div id="glossary-body" class="drawer-body"></div>
+    </div>
+  </aside>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+</body>
+</html>

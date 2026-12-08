@@ -1,0 +1,1877 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rank0tech.ac.th/schemas/how-to-crash-levels.schema.json",
+  "title": "How to crash rank0tech.ac.th - Unified Levels Schema",
+  "description": "JSON Schema (Draft 2020-12) สำหรับไฟล์ข้อมูลด่าน การประเมินผล และกลไกการจำลองของเกม How to crash rank0tech.ac.th",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "gameMeta",
+    "assessments",
+    "levels"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "gameMeta": {
+      "type": "object",
+      "required": [
+        "title",
+        "subtitle",
+        "domain",
+        "publicIp",
+        "estimatedPlaytimeMinutes",
+        "disclaimer"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 1
+        },
+        "domain": {
+          "type": "string",
+          "const": "rank0tech.ac.th"
+        },
+        "publicIp": {
+          "type": "string",
+          "const": "203.0.113.10"
+        },
+        "estimatedPlaytimeMinutes": {
+          "type": "object",
+          "required": [
+            "min",
+            "max"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "disclaimer": {
+          "type": "object",
+          "required": [
+            "title",
+            "points",
+            "checkboxLabel",
+            "classroomNotice"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "points": {
+              "type": "array",
+              "minItems": 3,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "checkboxLabel": {
+              "type": "string",
+              "minLength": 1
+            },
+            "classroomNotice": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "assessments": {
+      "type": "object",
+      "required": [
+        "preTest",
+        "postTest",
+        "capstone",
+        "feedbackSurvey"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "preTest": {
+          "$ref": "#/$defs/TestGroup"
+        },
+        "postTest": {
+          "$ref": "#/$defs/TestGroup"
+        },
+        "capstone": {
+          "type": "object",
+          "required": [
+            "title",
+            "prompt",
+            "impactPart",
+            "solutionPart",
+            "reflectionPrompt",
+            "closingMotto"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt": {
+              "type": "string",
+              "minLength": 1
+            },
+            "impactPart": {
+              "$ref": "#/$defs/QuizQuestion"
+            },
+            "solutionPart": {
+              "$ref": "#/$defs/QuizQuestion"
+            },
+            "reflectionPrompt": {
+              "type": "string",
+              "minLength": 1
+            },
+            "closingMotto": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "feedbackSurvey": {
+          "type": "object",
+          "required": [
+            "title",
+            "questions"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "questions": {
+              "type": "array",
+              "minItems": 3,
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "type",
+                  "prompt"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "rating",
+                      "text"
+                    ]
+                  },
+                  "prompt": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "scaleMin": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "scaleMax": {
+                    "type": "integer",
+                    "minimum": 2
+                  },
+                  "minLabel": {
+                    "type": "string"
+                  },
+                  "maxLabel": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "levels": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/LevelDefinition"
+      }
+    },
+    "crashCatalog": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "title",
+          "stageRef",
+          "severity",
+          "symptom",
+          "cause",
+          "prevention"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "stageRef": {
+            "type": "string",
+            "minLength": 1
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "symptom": {
+            "type": "string",
+            "minLength": 1
+          },
+          "cause": {
+            "type": "string",
+            "minLength": 1
+          },
+          "prevention": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "NodeId": {
+      "type": "string",
+      "enum": [
+        "client",
+        "dns",
+        "proxy-1",
+        "proxy-2",
+        "vip",
+        "main-web",
+        "library-svc",
+        "register-svc",
+        "offline-node",
+        "web-1",
+        "web-2",
+        "web-3"
+      ]
+    },
+    "TestGroup": {
+      "type": "object",
+      "required": [
+        "title",
+        "description",
+        "optional",
+        "questions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "optional": {
+          "type": "boolean"
+        },
+        "questions": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 5,
+          "items": {
+            "$ref": "#/$defs/QuizQuestion"
+          }
+        }
+      }
+    },
+    "QuizChoice": {
+      "type": "object",
+      "required": [
+        "id",
+        "text",
+        "isCorrect",
+        "feedback"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "isCorrect": {
+          "type": "boolean"
+        },
+        "feedback": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "QuizQuestion": {
+      "type": "object",
+      "required": [
+        "id",
+        "question",
+        "choices"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1
+        },
+        "singleAttempt": {
+          "type": "boolean"
+        },
+        "shuffleChoices": {
+          "type": "boolean"
+        },
+        "choices": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 5,
+          "items": {
+            "$ref": "#/$defs/QuizChoice"
+          }
+        }
+      }
+    },
+    "SubPageItem": {
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "showHint",
+        "hints"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "showHint": {
+          "type": "boolean"
+        },
+        "hints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HintItem"
+          }
+        }
+      }
+    },
+    "MetaphorItem": {
+      "type": "object",
+      "required": [
+        "term",
+        "metaphorLabel",
+        "explanation",
+        "icon"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "term": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metaphorLabel": {
+          "type": "string",
+          "minLength": 1
+        },
+        "explanation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "icon": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "VocabItem": {
+      "type": "object",
+      "required": [
+        "term",
+        "shortDef",
+        "example"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "term": {
+          "type": "string",
+          "minLength": 1
+        },
+        "shortDef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "example": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "TopologyNodeState": {
+      "type": "object",
+      "required": [
+        "label",
+        "ip",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ip": {
+          "type": "string",
+          "minLength": 1
+        },
+        "port": {
+          "type": "string"
+        },
+        "roleLabel": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "online",
+            "offline",
+            "degraded",
+            "mystery",
+            "standby"
+          ]
+        },
+        "hiddenByProxy": {
+          "type": "boolean"
+        },
+        "loadPct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    },
+    "TopologyEdge": {
+      "type": "object",
+      "required": [
+        "id",
+        "from",
+        "to"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "from": {
+          "$ref": "#/$defs/NodeId"
+        },
+        "to": {
+          "$ref": "#/$defs/NodeId"
+        },
+        "label": {
+          "type": "string"
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "dns",
+            "http",
+            "https",
+            "internal",
+            "health",
+            "failover"
+          ]
+        },
+        "style": {
+          "type": "string",
+          "enum": [
+            "solid",
+            "dashed"
+          ]
+        }
+      }
+    },
+    "TopologyConfig": {
+      "type": "object",
+      "required": [
+        "visibleNodes",
+        "visibleEdges",
+        "initialNodeStates"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "visibleNodes": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/$defs/NodeId"
+          }
+        },
+        "visibleEdges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TopologyEdge"
+          }
+        },
+        "initialNodeStates": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/NodeId"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/TopologyNodeState"
+          }
+        },
+        "showServiceStatusBar": {
+          "type": "boolean"
+        },
+        "highlightNodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NodeId"
+          }
+        }
+      }
+    },
+    "Objective": {
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "required"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "act": {
+          "type": "string",
+          "enum": [
+            "sabotage",
+            "repair",
+            "verify"
+          ]
+        }
+      }
+    },
+    "HintItem": {
+      "type": "object",
+      "required": [
+        "tier",
+        "triggerAfterFails",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tier": {
+          "type": "integer",
+          "enum": [
+            1,
+            2,
+            3
+          ]
+        },
+        "triggerAfterFails": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "PacketAnimation": {
+      "type": "object",
+      "required": [
+        "path",
+        "color"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/$defs/NodeId"
+          }
+        },
+        "color": {
+          "type": "string",
+          "enum": [
+            "sky",
+            "green",
+            "amber",
+            "red"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "bounceAtNode": {
+          "$ref": "#/$defs/NodeId"
+        }
+      }
+    },
+    "TerminalCommandRule": {
+      "type": "object",
+      "required": [
+        "id",
+        "matchPatterns",
+        "outputLines"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "matchPatterns": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "whenState": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "proxy1Online": {
+              "type": "boolean"
+            },
+            "failoverEnabled": {
+              "type": "boolean"
+            }
+          }
+        },
+        "outputLines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "statusCode": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "responseInspector": {
+          "type": "object",
+          "required": [
+            "protocol",
+            "hostHeader",
+            "statusLine",
+            "summary"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "protocol": {
+              "type": "string"
+            },
+            "hostHeader": {
+              "type": "string"
+            },
+            "statusLine": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            }
+          }
+        },
+        "animation": {
+          "$ref": "#/$defs/PacketAnimation"
+        },
+        "completesObjectiveId": {
+          "type": "string"
+        },
+        "optionalP2": {
+          "type": "boolean"
+        }
+      }
+    },
+    "TerminalConfig": {
+      "type": "object",
+      "required": [
+        "prompt",
+        "welcomeMessage",
+        "quickCommands",
+        "commands"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "welcomeMessage": {
+          "type": "string",
+          "minLength": 1
+        },
+        "quickCommands": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "command"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "command": {
+                "type": "string",
+                "minLength": 1
+              },
+              "optionalP2": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "commands": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/TerminalCommandRule"
+          }
+        }
+      }
+    },
+    "ProxyPlacementConfig": {
+      "type": "object",
+      "required": [
+        "zones",
+        "identityPrompt",
+        "identityAnswers",
+        "memoryRule",
+        "matchingCards"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "zones": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "label",
+              "roleTitle",
+              "shieldText",
+              "hiddenTarget"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "enum": [
+                  "client-side",
+                  "server-side"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "roleTitle": {
+                "type": "string",
+                "minLength": 1
+              },
+              "shieldText": {
+                "type": "string",
+                "minLength": 1
+              },
+              "hiddenTarget": {
+                "type": "string",
+                "enum": [
+                  "client",
+                  "server"
+                ]
+              }
+            }
+          }
+        },
+        "identityPrompt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "identityAnswers": {
+          "type": "object",
+          "required": [
+            "client-side",
+            "server-side"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "client-side": {
+              "$ref": "#/$defs/QuizQuestion"
+            },
+            "server-side": {
+              "$ref": "#/$defs/QuizQuestion"
+            }
+          }
+        },
+        "memoryRule": {
+          "type": "string",
+          "minLength": 1
+        },
+        "matchingCards": {
+          "type": "array",
+          "minItems": 4,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "description",
+              "correctType",
+              "feedback"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1
+              },
+              "correctType": {
+                "type": "string",
+                "enum": [
+                  "forward",
+                  "reverse"
+                ]
+              },
+              "feedback": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "NginxConfig": {
+      "type": "object",
+      "required": [
+        "filename",
+        "lines",
+        "slots",
+        "reloadTestRoutes",
+        "xForwardedForCard"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lines": {
+          "type": "array",
+          "minItems": 4,
+          "items": {
+            "type": "object",
+            "required": [
+              "lineNumber",
+              "text"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "lineNumber": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "text": {
+                "type": "string"
+              },
+              "slotId": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "slots": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "path",
+              "label",
+              "defaultValue",
+              "expectedValue",
+              "options"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "defaultValue": {
+                "type": "string"
+              },
+              "expectedValue": {
+                "type": "string",
+                "minLength": 1
+              },
+              "options": {
+                "type": "array",
+                "minItems": 3,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "value",
+                    "label",
+                    "targetNodeId"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "value": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "targetNodeId": {
+                      "$ref": "#/$defs/NodeId"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "reloadTestRoutes": {
+          "type": "array",
+          "minItems": 3,
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "expectedTarget",
+              "okResponse",
+              "wrongServiceResponse",
+              "badGatewayTarget",
+              "badGatewayResponse"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "expectedTarget": {
+                "type": "string",
+                "minLength": 1
+              },
+              "okResponse": {
+                "type": "object",
+                "required": [
+                  "statusCode",
+                  "message"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "statusCode": {
+                    "type": "integer",
+                    "const": 200
+                  },
+                  "message": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "wrongServiceResponse": {
+                "type": "object",
+                "required": [
+                  "statusCode",
+                  "message",
+                  "hintText"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "statusCode": {
+                    "type": "integer",
+                    "const": 200
+                  },
+                  "message": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "hintText": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "badGatewayTarget": {
+                "type": "string",
+                "minLength": 1
+              },
+              "badGatewayResponse": {
+                "type": "object",
+                "required": [
+                  "statusCode",
+                  "message",
+                  "hintText"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "statusCode": {
+                    "type": "integer",
+                    "const": 502
+                  },
+                  "message": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "hintText": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "xForwardedForCard": {
+          "type": "object",
+          "required": [
+            "title",
+            "explanation",
+            "headerSnippet",
+            "logWithoutHeader",
+            "logWithHeader",
+            "takeaway"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "explanation": {
+              "type": "string",
+              "minLength": 1
+            },
+            "headerSnippet": {
+              "type": "string",
+              "minLength": 1
+            },
+            "logWithoutHeader": {
+              "type": "string",
+              "minLength": 1
+            },
+            "logWithHeader": {
+              "type": "string",
+              "minLength": 1
+            },
+            "takeaway": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "xffRateLimitTest": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "limitDesc",
+            "selfBanCode",
+            "fixHeader"
+          ],
+          "properties": {
+            "limitDesc": {
+              "type": "string",
+              "minLength": 1
+            },
+            "selfBanCode": {
+              "type": "integer"
+            },
+            "fixHeader": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "TrafficSimConfig": {
+      "type": "object",
+      "required": [
+        "loadBalancing",
+        "healthCheck",
+        "knowledgeCards"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "loadBalancing": {
+          "type": "object",
+          "required": [
+            "title",
+            "description",
+            "nodes",
+            "capacityPerNodeRps",
+            "initialRps",
+            "rampRpsSteps",
+            "availableModes",
+            "defaultMode",
+            "winCondition",
+            "objectiveId"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1
+            },
+            "nodes": {
+              "type": "array",
+              "minItems": 3,
+              "items": {
+                "$ref": "#/$defs/NodeId"
+              }
+            },
+            "capacityPerNodeRps": {
+              "type": "number",
+              "minimum": 1
+            },
+            "initialRps": {
+              "type": "number",
+              "minimum": 1
+            },
+            "rampRpsSteps": {
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "type": "number",
+                "minimum": 1
+              }
+            },
+            "availableModes": {
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "label",
+                  "description"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "enum": [
+                      "single",
+                      "round_robin",
+                      "least_conn"
+                    ]
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "optionalP2": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "defaultMode": {
+              "type": "string",
+              "enum": [
+                "single",
+                "round_robin"
+              ]
+            },
+            "winCondition": {
+              "type": "object",
+              "required": [
+                "maxDroppedPct",
+                "holdSeconds"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "maxDroppedPct": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "holdSeconds": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "objectiveId": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "healthCheck": {
+          "type": "object",
+          "required": [
+            "title",
+            "description",
+            "failedNodeId",
+            "incomingRps",
+            "probeIntervalSec",
+            "maxFails",
+            "winCondition",
+            "objectiveId"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1
+            },
+            "failedNodeId": {
+              "$ref": "#/$defs/NodeId"
+            },
+            "incomingRps": {
+              "type": "number",
+              "minimum": 1
+            },
+            "probeIntervalSec": {
+              "type": "number",
+              "minimum": 1
+            },
+            "maxFails": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "winCondition": {
+              "type": "object",
+              "required": [
+                "maxDroppedPct",
+                "holdSeconds"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "maxDroppedPct": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "holdSeconds": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "objectiveId": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "knowledgeCards": {
+          "type": "array",
+          "minItems": 3,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "icon",
+              "summary",
+              "detail",
+              "realWorldExample"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "icon": {
+                "type": "string",
+                "minLength": 1
+              },
+              "summary": {
+                "type": "string",
+                "minLength": 1
+              },
+              "detail": {
+                "type": "string",
+                "minLength": 1
+              },
+              "realWorldExample": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "botFloodDefense": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "botRps",
+            "mitigations",
+            "objectiveId"
+          ],
+          "properties": {
+            "botRps": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "mitigations": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "objectiveId": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "BossChaosConfig": {
+      "type": "object",
+      "required": [
+        "phases",
+        "chaosButton",
+        "failoverSteps",
+        "terminal",
+        "incidentChain",
+        "closingMotto",
+        "operationalTips"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "phases": {
+          "type": "array",
+          "minItems": 5,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "instruction"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "enum": [
+                  "baseline",
+                  "chaos_triggered",
+                  "diagnosed",
+                  "proxy2_ready",
+                  "failover_verified",
+                  "postmortem"
+                ]
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "instruction": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "chaosButton": {
+          "type": "object",
+          "required": [
+            "triggerLabel",
+            "recoveryTestLabel",
+            "targetNodeId",
+            "keepBackendsHealthy",
+            "serviceStatusNames"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "triggerLabel": {
+              "type": "string",
+              "minLength": 1
+            },
+            "recoveryTestLabel": {
+              "type": "string",
+              "minLength": 1
+            },
+            "targetNodeId": {
+              "$ref": "#/$defs/NodeId"
+            },
+            "keepBackendsHealthy": {
+              "type": "boolean",
+              "const": true
+            },
+            "serviceStatusNames": {
+              "type": "array",
+              "minItems": 3,
+              "items": {
+                "type": "object",
+                "required": [
+                  "path",
+                  "label"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "failoverSteps": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "stepOrder",
+              "buttonLabel",
+              "description",
+              "updatesState"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "stepOrder": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "buttonLabel": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1
+              },
+              "updatesState": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "proxy2Provisioned": {
+                    "type": "boolean"
+                  },
+                  "proxy2Online": {
+                    "type": "boolean"
+                  },
+                  "failoverEnabled": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "terminal": {
+          "$ref": "#/$defs/TerminalConfig"
+        },
+        "incidentChain": {
+          "type": "object",
+          "required": [
+            "prompt",
+            "correctOrderIds",
+            "steps"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "prompt": {
+              "type": "string",
+              "minLength": 1
+            },
+            "correctOrderIds": {
+              "type": "array",
+              "minItems": 4,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "steps": {
+              "type": "array",
+              "minItems": 4,
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "label",
+                  "detail"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "detail": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "closingMotto": {
+          "type": "string",
+          "minLength": 1
+        },
+        "operationalTips": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "required": [
+              "title",
+              "detail"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "detail": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "LevelDefinition": {
+      "type": "object",
+      "required": [
+        "id",
+        "order",
+        "slug",
+        "title",
+        "subtitle",
+        "badge",
+        "estimatedMinutes",
+        "skippable",
+        "coreIdea",
+        "metaphor",
+        "vocabulary",
+        "learningTakeaway",
+        "topology",
+        "objectives",
+        "subPages",
+        "interactionType",
+        "interaction",
+        "hints",
+        "quiz"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^stage-[0-9]+$"
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 1
+        },
+        "badge": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "estimatedMinutes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "skippable": {
+          "type": "boolean"
+        },
+        "coreIdea": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metaphor": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/MetaphorItem"
+          }
+        },
+        "vocabulary": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/VocabItem"
+          }
+        },
+        "learningTakeaway": {
+          "type": "string",
+          "minLength": 1
+        },
+        "topology": {
+          "$ref": "#/$defs/TopologyConfig"
+        },
+        "objectives": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/Objective"
+          }
+        },
+        "subPages": {
+          "type": "array",
+          "minItems": 3,
+          "items": {
+            "$ref": "#/$defs/SubPageItem"
+          }
+        },
+        "interactionType": {
+          "type": "string",
+          "enum": [
+            "terminal",
+            "proxy-placement",
+            "nginx-config",
+            "traffic-sim",
+            "boss-chaos"
+          ]
+        },
+        "interaction": {
+          "type": "object"
+        },
+        "hints": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 9,
+          "items": {
+            "$ref": "#/$defs/HintItem"
+          }
+        },
+        "quiz": {
+          "$ref": "#/$defs/QuizQuestion"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "interactionType": {
+                "const": "terminal"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "interaction": {
+                "$ref": "#/$defs/TerminalConfig"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "interactionType": {
+                "const": "proxy-placement"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "interaction": {
+                "$ref": "#/$defs/ProxyPlacementConfig"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "interactionType": {
+                "const": "nginx-config"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "interaction": {
+                "$ref": "#/$defs/NginxConfig"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "interactionType": {
+                "const": "traffic-sim"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "interaction": {
+                "$ref": "#/$defs/TrafficSimConfig"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "interactionType": {
+                "const": "boss-chaos"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "interaction": {
+                "$ref": "#/$defs/BossChaosConfig"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
