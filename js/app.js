@@ -222,6 +222,13 @@
   }
 
   function createInitialStageDataFor(key) {
+    if (key === "s0") {
+      return {
+        terminalLogs: [
+          { text: "ยินดีต้อนรับสู่เทอร์มินัล พิมพ์คำสั่งแล้วกด Enter (หรือกดบล็อกคำสั่งด้านล่างให้ประกอบให้) พิมพ์ help เพื่อดูคำสั่งทั้งหมด", kind: "info" }
+        ]
+      };
+    }
     if (key === "s1") {
       return {
         dnsIp: "203.0.113.10",
@@ -291,7 +298,7 @@
     var prog = {};
     DATA.stages.forEach(function (st) {
       prog[st.id] = {
-        status: st.id === "stage-1" ? "in_progress" : "not_started",
+        status: st.id === DATA.stages[0].id ? "in_progress" : "not_started",
         objectives: {},
         quizAnswers: {},
         hintIndex: {},
@@ -321,7 +328,7 @@
       campusFeed: [
         {
           author: "Admin (ศูนย์คอมพิวเตอร์)",
-          text: "เปิดระบบห้องปฏิบัติการจำลอง rank0tech.ac.th เรียบร้อย เริ่มด่านที่ 1 ได้เลย",
+          text: "เปิดระบบห้องปฏิบัติการจำลอง rank0tech.ac.th เรียบร้อย เริ่มจากด่าน 0 (ฝึกก่อนเริ่ม) ได้เลย",
           level: "ok",
           ts: "08:00"
         }
@@ -338,6 +345,7 @@
       incidentStates: createInitialIncidentStates(),
       stageProgress: createInitialStageProgress(),
       stageData: {
+        s0: createInitialStageDataFor("s0"),
         s1: createInitialStageDataFor("s1"),
         s2: createInitialStageDataFor("s2"),
         s3: createInitialStageDataFor("s3"),
@@ -438,7 +446,7 @@
       var merged = Object.assign({}, fallback, parsed);
       merged.stageData = Object.assign({}, fallback.stageData);
       var parsedSd = parsed.stageData || {};
-      ["s1", "s2", "s3", "s4", "s5", "s6"].forEach(function (k) {
+      ["s0", "s1", "s2", "s3", "s4", "s5", "s6"].forEach(function (k) {
         merged.stageData[k] = Object.assign(createInitialStageDataFor(k), parsedSd[k] || {});
       });
       if (merged.stageData.s4.xffEnabled && !merged.stageData.s4.xffDraft) {
@@ -537,6 +545,25 @@
       .replace(/^https?:\/\//i, "")
       .split(/[/?#:]/)[0]
       .toLowerCase();
+  }
+
+  // nslookup / dig รับเฉพาะชื่อโดเมน (hostname) ไม่รับ URL ที่มี http:// หรือ path
+  function lookupArgError(verb, token) {
+    if (verb !== "nslookup" && verb !== "dig") return "";
+    var t = String(token || "");
+    if (/^[a-z]+:\/\//i.test(t) || t.indexOf("/") !== -1) {
+      return (
+        verb +
+        ": รูปแบบไม่ถูกต้อง " +
+        verb +
+        " รับเฉพาะชื่อโดเมน ไม่รับ URL ลองพิมพ์ " +
+        verb +
+        " " +
+        hostOf(t) +
+        " (ไม่ต้องมี http:// ข้างหน้า)"
+      );
+    }
+    return "";
   }
 
   function pathOfUrl(token) {
@@ -946,6 +973,21 @@
     var stage = DATA.stages[state.currentStageIndex] || DATA.stages[0];
     var sd = state.stageData;
 
+    if (stage.id === "stage-0") {
+      return {
+        idPrefix: "s0",
+        nodes: [
+          { id: "client", x: 108, y: 180, label: "คุณ (เบราว์เซอร์)", sub: "พิมพ์ rank0tech.ac.th", status: "ok" },
+          { id: "dns", x: 375, y: 95, label: "DNS (สมุดโทรศัพท์)", sub: "ตอบ 203.0.113.10", status: "ok" },
+          { id: "server", x: 642, y: 180, label: "เซิร์ฟเวอร์มหาลัย", sub: "IP 203.0.113.10", status: "accent" }
+        ],
+        edges: [
+          { from: "client", to: "dns", label: "1. ถามว่าเว็บอยู่ IP ไหน", status: "accent" },
+          { from: "client", to: "server", label: "2. ขอหน้าเว็บ -> 200 OK", status: "ok" }
+        ]
+      };
+    }
+
     if (stage.id === "stage-1") {
       var dnsOk = sd.s1.dnsIp === "203.0.113.10";
       return {
@@ -964,8 +1006,8 @@
             id: "proxy-1",
             x: 642,
             y: 120,
-            label: "Proxy-1 (VIP)",
-            sub: "203.0.113.10",
+            label: "เซิร์ฟเวอร์มหาลัย",
+            sub: "203.0.113.10 (เปิดอยู่)",
             status: dnsOk ? "accent" : "idle"
           },
           {
@@ -973,7 +1015,7 @@
             x: 642,
             y: 255,
             label: "เครื่องร้าง",
-            sub: "203.0.113.99 (ปิด)",
+            sub: "203.0.113.99 (ไม่มีเครื่อง)",
             status: dnsOk ? "idle" : "error"
           }
         ],
@@ -1205,7 +1247,7 @@
             sub: "10.0.1.22:8080",
             status: statusFor5(1),
             bar: nodes5[1] ? Math.min(1, loads[1] / 4) : 0,
-            clickable: state.currentStageIndex === 4 && stage.subPages[state.activeSubPage].id === "hc"
+            clickable: stage.id === "stage-5" && stage.subPages[state.activeSubPage].id === "hc"
           },
           {
             id: "web-3",
@@ -1888,6 +1930,12 @@
     }
 
     var stage = DATA.stages[state.currentStageIndex] || DATA.stages[0];
+    if (stage.id === "stage-0") {
+      return [
+        { path: ["client", "dns"], color: "accent", rateMs: 2600 },
+        { path: ["client", "server"], color: "ok", rateMs: 1400 }
+      ];
+    }
     if (stage.id === "stage-1") {
       var s1Ok = sd.s1.dnsIp === "203.0.113.10";
       return s1Ok
@@ -2120,6 +2168,24 @@
   }
 
   // Stepper & View Switcher
+  function countMainStages() {
+    return DATA.stages.filter(function (st) {
+      return st.order > 0;
+    }).length;
+  }
+
+  function stageProgressLabel(stage) {
+    if (!stage) return "";
+    if (stage.order === 0) return "ด่านฝึก";
+    return "ด่าน " + stage.order + "/" + countMainStages();
+  }
+
+  function actTagHtml(act) {
+    if (act === "sabotage") return '<span class="obj-act-tag is-sabotage">พัง</span>';
+    if (act === "learn") return '<span class="obj-act-tag is-learn">ลอง</span>';
+    return '<span class="obj-act-tag is-repair">กู้</span>';
+  }
+
   function renderStepper() {
     var nav = byId("stage-stepper");
     var mapTopBtn = byId("btn-map");
@@ -2155,7 +2221,7 @@
     }).length;
     var labelText =
       state.view === "stage"
-        ? "ด่าน " + (state.currentStageIndex + 1) + "/" + DATA.stages.length
+        ? stageProgressLabel(DATA.stages[state.currentStageIndex])
         : "ผ่าน " + doneCount + "/" + DATA.stages.length + " ด่าน";
 
     nav.innerHTML = dotsHtml + '<span class="step-label">' + escapeHtml(labelText) + "</span>";
@@ -2409,8 +2475,8 @@
         " คดี)</strong>" +
         '<p class="muted-text">' +
         (allDone
-          ? "ผ่านครบ 6 ด่านแล้ว ลองสวมบทผู้ดูแลระบบสืบหาสาเหตุและกู้ 5 คดีปริศนาโดยไม่บอกจุดเสียล่วงหน้า"
-          : "ฝึกสืบอาการเว็บล่มจาก Log และ Header แบบไม่บอกชั้นที่พัง (แนะนำให้ผ่านด่านหลักครบ 6 ด่านก่อน หรือเข้าทดลองได้ทันที)") +
+          ? "ผ่านครบทุกด่านแล้ว ลองสวมบทผู้ดูแลระบบสืบหาสาเหตุและกู้ 5 คดีปริศนาโดยไม่บอกจุดเสียล่วงหน้า"
+          : "ฝึกสืบอาการเว็บล่มจาก Log และ Header แบบไม่บอกชั้นที่พัง (แนะนำให้ผ่านด่านหลักครบทุกด่านก่อน หรือเข้าทดลองได้ทันที)") +
         "</p></div>" +
         '<button type="button" class="btn btn-primary btn-sm" id="map-callout-inc-btn">เข้าสู่โหมดเคสปริศนา</button>';
       callout.querySelector("#map-callout-inc-btn").addEventListener("click", function () {
@@ -2475,11 +2541,10 @@
           "/" +
           st.objectives.length +
           "</span>" +
-          "<span>บันทึก " +
-          crashesHit +
-          "/" +
-          (st.crashIds ? st.crashIds.length : 1) +
-          "</span></div>" +
+          (st.crashIds && st.crashIds.length === 0
+            ? "<span>ด่านฝึก ไม่มีระบบพัง</span>"
+            : "<span>บันทึก " + crashesHit + "/" + (st.crashIds ? st.crashIds.length : 1) + "</span>") +
+          "</div>" +
           '<button type="button" class="btn ' +
           (allowed ? (isDone ? "btn-secondary" : "btn-primary") : "btn-ghost") +
           ' btn-sm" data-map-stage="' +
@@ -2707,7 +2772,7 @@
     var stage = DATA.stages[state.currentStageIndex] || DATA.stages[0];
     clampActiveSubPage(stage);
 
-    byId("topology-stage-label").textContent = "ด่าน " + stage.order + " / " + DATA.stages.length;
+    byId("topology-stage-label").textContent = stageProgressLabel(stage);
     byId("stage-badge").textContent = stage.badge;
     byId("stage-title").textContent = stage.title;
 
@@ -2793,7 +2858,7 @@
       stage.objectives
         .map(function (o) {
           var ok = !!done[o.id];
-          var tag = o.act === "sabotage" ? '<span class="obj-act-tag is-sabotage">พัง</span>' : '<span class="obj-act-tag is-repair">กู้</span>';
+          var tag = actTagHtml(o.act);
           return (
             '<div class="obj-item' +
             (ok ? " is-done" : "") +
@@ -2821,10 +2886,7 @@
     var itemsHtml = objs
       .map(function (o) {
         var ok = !!done[o.id];
-        var tag =
-          o.act === "sabotage"
-            ? '<span class="obj-act-tag is-sabotage">พัง</span>'
-            : '<span class="obj-act-tag is-repair">กู้</span>';
+        var tag = actTagHtml(o.act);
         return (
           '<div class="obj-item' +
           (ok ? " is-done" : "") +
@@ -2879,10 +2941,7 @@
     var rows = prevObjs
       .map(function (o) {
         var ok = !!done[o.id];
-        var tag =
-          o.act === "sabotage"
-            ? '<span class="obj-act-tag is-sabotage">พัง</span>'
-            : '<span class="obj-act-tag is-repair">กู้</span>';
+        var tag = actTagHtml(o.act);
         return (
           '<div class="obj-item' +
           (ok ? " is-done" : "") +
@@ -3071,7 +3130,8 @@
       renderStageQuiz(stage, body);
     } else {
       body.innerHTML = renderCurrentMissionHtml(stage, sub);
-      if (stage.id === "stage-1") renderStage1Body(stage, sub, body);
+      if (stage.id === "stage-0") renderStage0Body(stage, sub, body);
+      else if (stage.id === "stage-1") renderStage1Body(stage, sub, body);
       else if (stage.id === "stage-2") renderStage2Body(stage, sub, body);
       else if (stage.id === "stage-3") renderStage3Body(stage, sub, body);
       else if (stage.id === "stage-4") renderStage4Body(stage, sub, body);
@@ -3301,7 +3361,9 @@
     var tokens = trimmed.split(/\s+/);
     var verb = (tokens[0] || "").toLowerCase();
     var logs =
-      stageId === "stage-1"
+      stageId === "stage-0"
+        ? state.stageData.s0.terminalLogs
+        : stageId === "stage-1"
         ? state.stageData.s1.terminalLogs
         : stageId === "stage-2"
           ? state.stageData.s2.terminalLogs
@@ -3318,8 +3380,10 @@
 
     if (verb === "help") {
       var helpText =
-        stageId === "stage-1"
-          ? "คำสั่งที่ใช้ได้: dns <ip> (203.0.113.99 หรือ 203.0.113.10), nslookup <domain>, dig <domain>, ping <domain>, curl <url>, clear"
+        stageId === "stage-0"
+          ? "คำสั่งที่ใช้ได้: curl http://rank0tech.ac.th (ขอหน้าเว็บ), nslookup rank0tech.ac.th (ถาม DNS ว่าเว็บอยู่ IP อะไร), clear (ล้างหน้าจอ)"
+          : stageId === "stage-1"
+          ? "คำสั่งที่ใช้ได้: dns <ip> (แก้ DNS เป็น 203.0.113.99 หรือ 203.0.113.10), nslookup rank0tech.ac.th, curl http://rank0tech.ac.th, clear"
           : stageId === "stage-2"
             ? "คำสั่งที่ใช้ได้: curl <url> (เช่น / , /old-service , /secret-page), ping <domain>, clear"
             : "คำสั่งที่ใช้ได้: curl <url>, ping <domain>, clear";
@@ -3342,7 +3406,7 @@
       } else if (target === "203.0.113.10" || target === "fix") {
         state.stageData.s1.dnsIp = "203.0.113.10";
         logs.push({ text: "กู้คืน DNS A-Record rank0tech.ac.th -> 203.0.113.10 เรียบร้อย", kind: "ok" });
-        pushFeed("DNS Zone", "กู้ A-Record กลับมาที่ Proxy-1 (203.0.113.10) แล้ว", "ok");
+        pushFeed("DNS Zone", "กู้ A-Record กลับมาที่เซิร์ฟเวอร์มหาลัย (203.0.113.10) แล้ว", "ok");
       } else {
         logs.push({ text: "ระบุไอพีจำลองเป็น 203.0.113.99 หรือ 203.0.113.10", kind: "err" });
         incrementFail(stageId);
@@ -3354,7 +3418,13 @@
     }
 
     if (["nslookup", "dig", "ping", "curl"].indexOf(verb) === -1) {
-      logs.push({ text: "ไม่รู้จักคำสั่ง '" + verb + "' พิมพ์ help เพื่อดูรายการคำสั่ง", kind: "err" });
+      logs.push({
+        text:
+          stageId === "stage-0"
+            ? "ไม่รู้จักคำสั่ง '" + verb + "' ไม่เป็นไร ลองพิมพ์ curl http://rank0tech.ac.th หรือกดบล็อกคำสั่งด้านล่างแทน"
+            : "ไม่รู้จักคำสั่ง '" + verb + "' พิมพ์ help เพื่อดูรายการคำสั่ง",
+        kind: "err"
+      });
       incrementFail(stageId);
       saveState();
       renderStagePage();
@@ -3370,6 +3440,14 @@
     }
 
     var lastToken = tokens[tokens.length - 1];
+    var lookupErr = lookupArgError(verb, lastToken);
+    if (lookupErr) {
+      logs.push({ text: lookupErr, kind: "err" });
+      incrementFail(stageId);
+      saveState();
+      renderStagePage();
+      return;
+    }
     var host = hostOf(lastToken);
     if (ALLOWED_HOSTS.indexOf(host) === -1) {
       logs.push({ text: DATA.gameMeta.ethicsWarning, kind: "err" });
@@ -3384,6 +3462,26 @@
     var capEl = byId("topology-caption");
     var model = buildTopologyModelForCurrent();
 
+    if (stageId === "stage-0") {
+      if (verb === "nslookup" || verb === "dig") {
+        logs.push({ text: "ถาม DNS: rank0tech.ac.th อยู่ที่ IP อะไร?", kind: "info" });
+        logs.push({ text: "DNS ตอบ: rank0tech.ac.th -> Address: 203.0.113.10", kind: "ok" });
+        SOUND.playPacket();
+        markObjective("stage-0", "obj-0-nslookup");
+        TOPO.animatePacket(svgEl, model, ["client", "dns"], "accent", capEl, "กำลังเปิดสมุดโทรศัพท์ (DNS) หา IP ของ rank0tech.ac.th");
+      } else {
+        logs.push({ text: "ขอหน้าเว็บจาก 203.0.113.10 ...", kind: "info" });
+        logs.push({ text: "200 OK  ได้หน้าเว็บ 'มหาวิทยาลัยเทคโนโลยีอันดับ 0' กลับมาแล้ว (ใช้เวลา 12 ms)", kind: "ok" });
+        SOUND.playPacket();
+        markObjective("stage-0", "obj-0-curl");
+        TOPO.animatePacket(svgEl, model, ["client", "dns", "server"], "ok", capEl, "ถาม DNS ได้ 203.0.113.10 แล้วไปขอหน้าเว็บจากเซิร์ฟเวอร์ -> 200 OK");
+      }
+      saveState();
+      renderStagePage();
+      refreshVisualMonitors();
+      return;
+    }
+
     if (stageId === "stage-1") {
       var dnsIp = state.stageData.s1.dnsIp;
       if (verb === "nslookup" || verb === "dig") {
@@ -3397,18 +3495,23 @@
       } else {
         // ping or curl
         if (dnsIp !== "203.0.113.10") {
-          logs.push({ text: "curl/ping " + dnsIp + ": Connection refused (เครื่องร้างไม่มีเว็บเปิดอยู่)", kind: "err" });
+          logs.push({ text: verb + " -> " + dnsIp + ": Timeout รอนานจนหมดเวลา (ที่ IP นี้ไม่มีเครื่องอยู่)", kind: "err" });
           unlockCrash("crash-dns", "ยิงไปที่ 203.0.113.99 แล้วเชื่อมต่อไม่สำเร็จ (DNS ชี้ผิด)");
           markObjective("stage-1", "obj-1-crash");
-          triggerImpactFx("Connection Refused", "broken-ip");
+          triggerImpactFx("Timeout", "broken-ip");
           TOPO.animatePacket(svgEl, model, ["client", "broken-ip"], "error", capEl, "ส่งคำขอไปผิดเครื่อง 203.0.113.99");
         } else {
           logs.push({ text: verb.toUpperCase() + " -> 203.0.113.10: 200 OK (ใช้เวลา 12 ms)", kind: "ok" });
           SOUND.playPacket();
-          markObjective("stage-1", "obj-1-fix");
-          pushFeed("ผู้ใช้", "เข้าเว็บ rank0tech.ac.th ได้ตามปกติแล้ว", "ok");
-          triggerShieldFx("proxy-1", "200 OK via Proxy-1");
-          TOPO.animatePacket(svgEl, model, ["client", "proxy-1"], "ok", capEl, "เชื่อมต่อ Proxy-1 (203.0.113.10) สำเร็จ");
+          var s1Done = state.stageProgress["stage-1"].objectives || {};
+          if (s1Done["obj-1-crash"]) {
+            markObjective("stage-1", "obj-1-fix");
+            pushFeed("ผู้ใช้", "เข้าเว็บ rank0tech.ac.th ได้ตามปกติแล้ว", "ok");
+          } else {
+            logs.push({ text: "ตอนนี้ DNS ยังปกติ เว็บจึงเปิดได้ ลองพิมพ์ dns 203.0.113.99 เพื่อทำให้ DNS ชี้ผิดก่อน", kind: "info" });
+          }
+          triggerShieldFx("proxy-1", "200 OK");
+          TOPO.animatePacket(svgEl, model, ["client", "proxy-1"], "ok", capEl, "เชื่อมต่อเซิร์ฟเวอร์มหาลัย (203.0.113.10) สำเร็จ");
         }
       }
       saveState();
@@ -3489,6 +3592,85 @@
   }
 
   // Stage 1 Body
+  function renderStage0Body(stage, sub, body) {
+    var done0 = (state.stageProgress[stage.id] && state.stageProgress[stage.id].objectives) || {};
+
+    if (sub.id === "intro") {
+      var steps = [
+        ["1", "คุณพิมพ์ชื่อเว็บ", "พิมพ์ rank0tech.ac.th ในเบราว์เซอร์"],
+        ["2", "ถาม DNS", "DNS คือสมุดโทรศัพท์ บอกว่าชื่อเว็บนี้อยู่ IP อะไร"],
+        ["3", "ได้ IP กลับมา", "IP คือบ้านเลขที่ของเครื่อง ได้คำตอบว่า 203.0.113.10"],
+        ["4", "ขอหน้าเว็บจากเซิร์ฟเวอร์", "เซิร์ฟเวอร์ที่ IP นั้นส่งหน้าเว็บกลับมา พร้อมรหัส 200 OK (สำเร็จ)"]
+      ];
+      var flow = document.createElement("div");
+      flow.className = "ctrl-card";
+      flow.innerHTML =
+        '<div class="mission-head"><span>เปิดเว็บ 1 ครั้ง มี 4 ขั้น</span></div>' +
+        '<ol class="intro-steps">' +
+        steps
+          .map(function (st) {
+            return "<li><strong>" + escapeHtml(st[1]) + "</strong><span class=\"muted-text\"> — " + escapeHtml(st[2]) + "</span></li>";
+          })
+          .join("") +
+        "</ol>" +
+        '<button type="button" class="btn btn-primary btn-sm" id="btn-s0-watch">ดูการเดินทางของคำขอ</button>';
+      body.appendChild(flow);
+
+      var tour = document.createElement("div");
+      tour.className = "ctrl-card";
+      tour.innerHTML =
+        '<div class="mission-head"><span>รู้จักหน้าจอของเกม</span></div>' +
+        '<ul class="intro-steps">' +
+        "<li><strong>แผนผังเครือข่าย</strong><span class=\"muted-text\"> — ภาพเครื่องต่าง ๆ จุดที่วิ่งคือข้อมูลที่ส่งหากัน สีเขียว = ปกติ สีแดง = มีปัญหา</span></li>" +
+        "<li><strong>มินิเบราว์เซอร์</strong><span class=\"muted-text\"> — หน้าเว็บมหาลัยที่ผู้ใช้เห็นจริง ใช้ดูว่าตอนนี้เว็บเปิดได้ไหม</span></li>" +
+        "<li><strong>เทอร์มินัล</strong><span class=\"muted-text\"> — ช่องพิมพ์คำสั่ง จะได้ลองในหน้าถัดไป</span></li>" +
+        "<li><strong>ปุ่มขอคำใบ้</strong><span class=\"muted-text\"> — ติดตรงไหนกดได้เลย ไม่เสียคะแนน</span></li>" +
+        "</ul>";
+      body.appendChild(tour);
+
+      var watchBtn = flow.querySelector("#btn-s0-watch");
+      if (watchBtn) {
+        watchBtn.addEventListener("click", function () {
+          SOUND.playPacket();
+          var svgEl = byId("topology-svg");
+          var capEl = byId("topology-caption");
+          var model = buildTopologyModelForCurrent();
+          TOPO.animatePacket(svgEl, model, ["client", "dns"], "accent", capEl, "ขั้น 1-3: ถาม DNS ว่า rank0tech.ac.th อยู่ที่ไหน -> ได้ 203.0.113.10");
+          global.setTimeout(function () {
+            TOPO.animatePacket(svgEl, model, ["client", "server"], "ok", capEl, "ขั้น 4: ไปขอหน้าเว็บจากเซิร์ฟเวอร์ 203.0.113.10 -> 200 OK");
+          }, 1300);
+          if (markObjective("stage-0", "obj-0-watch")) {
+            global.setTimeout(renderStagePage, 2600);
+          }
+        });
+      }
+      return;
+    }
+
+    if (sub.id === "terminal") {
+      var nextTip = !done0["obj-0-curl"]
+        ? "ลองอันแรก: กดบล็อก curl แล้วกดบล็อก http://rank0tech.ac.th จากนั้นกดปุ่ม 'รัน'"
+        : !done0["obj-0-nslookup"]
+          ? "เยี่ยม! ได้ 200 OK แล้ว ต่อไปลอง: กดบล็อก nslookup แล้วกดบล็อก rank0tech.ac.th จากนั้นกด 'รัน'"
+          : "";
+      if (nextTip) {
+        var tip = document.createElement("div");
+        tip.className = "notice-banner";
+        tip.textContent = nextTip;
+        body.appendChild(tip);
+      }
+      var tokenCfg0 = {
+        groups: [
+          { label: "คำสั่ง", kind: "cmd", tokens: ["curl", "nslookup", "help"] },
+          { label: "เว็บที่จะลอง", kind: "arg", tokens: ["http://rank0tech.ac.th", "rank0tech.ac.th"] }
+        ]
+      };
+      mountTerminal(body, "stage-0", state.stageData.s0.terminalLogs, tokenCfg0, function (cmd) {
+        handleTerminalCommand("stage-0", cmd);
+      });
+    }
+  }
+
   function renderStage1Body(stage, sub, body) {
     var ctrl = document.createElement("div");
     ctrl.className = "ctrl-card";
@@ -3500,7 +3682,7 @@
       '<span class="ctrl-label">DNS A-Record ของ rank0tech.ac.th: <code>' +
       escapeHtml(state.stageData.s1.dnsIp) +
       "</code></span>" +
-      '<span class="muted-text">203.0.113.10 = Proxy-1 · 203.0.113.99 = เครื่องร้าง</span>' +
+      '<span class="muted-text">203.0.113.10 = เซิร์ฟเวอร์มหาลัย (ถูก) · 203.0.113.99 = เครื่องร้าง (ผิด)</span>' +
       "</div>";
     body.appendChild(ctrl);
 
@@ -3521,7 +3703,7 @@
           }
         : {
             groups: [
-              { label: "คำสั่ง", kind: "cmd", tokens: ["nslookup", "dig", "dns", "curl", "ping", "help"] },
+              { label: "คำสั่ง", kind: "cmd", tokens: ["nslookup", "dns", "curl", "help"] },
               {
                 label: "โดเมน / IP",
                 kind: "arg",
@@ -5129,6 +5311,15 @@
     var lastTok = tokens[tokens.length - 1] || "";
     if (tokens.length < 2 || lastTok.charAt(0) === "-") {
       logs.push({ text: "กรุณาระบุโดเมนหรือ URL เช่น " + verb + " http://rank0tech.ac.th", kind: "err" });
+      prog.failCount = (prog.failCount || 0) + 1;
+      saveState();
+      renderIncidentWorkspace();
+      return;
+    }
+
+    var incLookupErr = lookupArgError(verb, lastTok);
+    if (incLookupErr) {
+      logs.push({ text: incLookupErr, kind: "err" });
       prog.failCount = (prog.failCount || 0) + 1;
       saveState();
       renderIncidentWorkspace();

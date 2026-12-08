@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "3.1.0",
+  "schemaVersion": "3.2.0",
   "gameMeta": {
     "title": "How to crash rank0tech.ac.th",
     "subtitle": "ลองทำให้เว็บมหาลัยจำลองล่ม แล้วฝึกกู้ระบบกลับคืน",
@@ -24,11 +24,11 @@
     {
       "id": "crash-dns",
       "code": "DNS_MISPOINT",
-      "title": "DNS Poison / ชี้เรคคอร์ดผิดเครื่อง",
+      "title": "DNS ชี้ผิดเครื่อง (แก้ A-Record พลาด)",
       "stageRef": "ด่าน 1",
       "severity": "critical",
-      "symptom": "เปิด rank0tech.ac.th ไม่ขึ้น เบราว์เซอร์หมุนค้างแล้วขึ้น Connection Refused หรือ Timeout ทั้งที่เซิร์ฟเวอร์หลักยังเปิดอยู่",
-      "cause": "A-Record ของ rank0tech.ac.th ชี้ไปไอพีร้าง 203.0.113.99 แทน Proxy-1 (203.0.113.10)",
+      "symptom": "เปิด rank0tech.ac.th ไม่ขึ้น เบราว์เซอร์หมุนค้างจนขึ้น Timeout (รอนานจนหมดเวลา) ทั้งที่เซิร์ฟเวอร์จริงยังเปิดอยู่",
+      "cause": "A-Record ของ rank0tech.ac.th ชี้ไปไอพีร้าง 203.0.113.99 ที่ไม่มีเครื่องอยู่ แทนเซิร์ฟเวอร์จริงของมหาลัย (203.0.113.10)",
       "prevention": "ใช้ระบบจัดการ DNS ที่มี Access Control และตรวจ DNS Resolution ด้วย nslookup หรือ dig หลังแก้ทุกครั้ง"
     },
     {
@@ -466,20 +466,20 @@
   },
   "levels": [
     {
-      "id": "stage-1",
-      "order": 1,
+      "id": "stage-0",
+      "order": 0,
       "slug": "dns-ip",
-      "title": "ชี้เป้าผิด เว็บก็หายทั้งมหาลัย",
-      "subtitle": "ลงมือพัง DNS ก่อนแล้วสืบหา IP จริงเพื่อกู้ระบบด้วยมือตัวเอง",
-      "badge": "ด่าน 1 · DNS & IP",
+      "title": "เปิดเว็บมหาลัยครั้งแรก",
+      "subtitle": "ดูว่าตอนเปิดเว็บ เบื้องหลังเกิดอะไรขึ้น แล้วลองพิมพ์คำสั่งแรกของคุณ",
+      "badge": "ด่าน 0 · ฝึกก่อนเริ่ม",
       "estimatedMinutes": 4,
       "skippable": true,
-      "coreIdea": "สรุปสิ่งที่คุณค้นพบจากการลงมือพังและกู้ DNS ด้วยตัวเอง",
+      "coreIdea": "คุณพร้อมเข้าเวรแล้ว นี่คือ 3 อย่างที่จะได้ใช้ตลอดเกม",
       "metaphor": [
         {
-          "term": "ด่าน 1 · DNS & IP",
-          "metaphorLabel": "ชี้เป้าผิด เว็บก็หายทั้งมหาลัย",
-          "explanation": "DNS จึงเปรียบเสมือนสมุดโทรศัพท์ของระบบอินเทอร์เน็ต ถ้าจดเบอร์ของหอสมุดผิด ทุกคนที่โทรหาก็ติดต่อไม่ได้แม้หอสมุดจะเปิดอยู่",
+          "term": "ด่าน 0 · ฝึกก่อนเริ่ม",
+          "metaphorLabel": "เปิดเว็บมหาลัยครั้งแรก",
+          "explanation": "เปิดเว็บก็เหมือนไปหาเพื่อนที่บ้าน ชื่อเว็บคือชื่อเพื่อน DNS คือสมุดโทรศัพท์ที่บอกบ้านเลขที่ IP คือบ้านเลขที่ และเซิร์ฟเวอร์คือบ้านที่เราไปเคาะประตูขอของ",
           "icon": "shield"
         }
       ],
@@ -492,6 +492,415 @@
         {
           "term": "IP Address (RFC 5737 / RFC 1918)",
           "shortDef": "เลขที่อยู่ของเครื่องบนเครือข่าย เช่น 203.0.113.x สำหรับไอพีสาธารณะจำลอง และ 10.0.1.x สำหรับเครือข่ายภายในมหาลัย",
+          "example": "203.0.113.10"
+        }
+      ],
+      "learningTakeaway": "ดูว่าตอนเปิดเว็บ เบื้องหลังเกิดอะไรขึ้น แล้วลองพิมพ์คำสั่งแรกของคุณ",
+      "topology": {
+        "visibleNodes": [
+          "client",
+          "vip",
+          "proxy-1",
+          "proxy-2",
+          "web-1",
+          "web-2",
+          "web-3"
+        ],
+        "visibleEdges": [
+          {
+            "id": "e6-c-vip",
+            "from": "client",
+            "to": "vip",
+            "label": "VIP :443",
+            "protocol": "https",
+            "style": "solid"
+          },
+          {
+            "id": "e6-vip-p1",
+            "from": "vip",
+            "to": "proxy-1",
+            "protocol": "internal",
+            "style": "solid"
+          },
+          {
+            "id": "e6-vip-p2",
+            "from": "vip",
+            "to": "proxy-2",
+            "label": "Failover",
+            "protocol": "failover",
+            "style": "dashed"
+          },
+          {
+            "id": "e6-p1-w1",
+            "from": "proxy-1",
+            "to": "web-1",
+            "protocol": "internal",
+            "style": "solid"
+          },
+          {
+            "id": "e6-p1-w2",
+            "from": "proxy-1",
+            "to": "web-2",
+            "protocol": "internal",
+            "style": "solid"
+          },
+          {
+            "id": "e6-p1-w3",
+            "from": "proxy-1",
+            "to": "web-3",
+            "protocol": "internal",
+            "style": "solid"
+          }
+        ],
+        "initialNodeStates": {
+          "client": {
+            "label": "ผู้ใช้",
+            "ip": "198.51.100.42",
+            "status": "online"
+          },
+          "vip": {
+            "label": "VIP กลาง",
+            "ip": "203.0.113.10",
+            "port": "443",
+            "status": "online"
+          },
+          "proxy-1": {
+            "label": "Proxy-1",
+            "ip": "10.0.1.2",
+            "port": "443",
+            "status": "online"
+          },
+          "proxy-2": {
+            "label": "Proxy-2",
+            "ip": "10.0.1.3",
+            "port": "443",
+            "status": "standby"
+          },
+          "web-1": {
+            "label": "web-1",
+            "ip": "10.0.1.21",
+            "port": "8080",
+            "status": "online"
+          },
+          "web-2": {
+            "label": "web-2",
+            "ip": "10.0.1.22",
+            "port": "8080",
+            "status": "online"
+          },
+          "web-3": {
+            "label": "web-3",
+            "ip": "10.0.1.23",
+            "port": "8080",
+            "status": "online"
+          }
+        },
+        "showServiceStatusBar": true,
+        "highlightNodes": [
+          "vip",
+          "proxy-1",
+          "proxy-2"
+        ]
+      },
+      "objectives": [
+        {
+          "id": "obj-0-watch",
+          "label": "กดปุ่ม 'ดูการเดินทางของคำขอ' แล้วดูจุดที่วิ่งบนแผนผัง",
+          "required": true,
+          "act": "learn"
+        },
+        {
+          "id": "obj-0-curl",
+          "label": "ขอหน้าเว็บด้วยคำสั่ง curl http://rank0tech.ac.th",
+          "required": true,
+          "act": "learn"
+        },
+        {
+          "id": "obj-0-nslookup",
+          "label": "ถาม DNS ว่าเว็บอยู่ IP อะไร ด้วยคำสั่ง nslookup rank0tech.ac.th",
+          "required": true,
+          "act": "learn"
+        }
+      ],
+      "subPages": [
+        {
+          "id": "intro",
+          "label": "1. เปิดเว็บทำงานยังไง",
+          "showHint": true,
+          "hints": [
+            {
+              "tier": 1,
+              "triggerAfterFails": 1,
+              "text": "กดปุ่มสีฟ้า 'ดูการเดินทางของคำขอ' ในกล่องด้านล่างคำอธิบาย แล้วดูจุดที่วิ่งบนแผนผัง"
+            }
+          ]
+        },
+        {
+          "id": "terminal",
+          "label": "2. ลองพิมพ์คำสั่งแรก",
+          "showHint": true,
+          "hints": [
+            {
+              "tier": 1,
+              "triggerAfterFails": 1,
+              "text": "ไม่ต้องพิมพ์เองก็ได้ กดบล็อก curl แล้วกดบล็อก http://rank0tech.ac.th จากนั้นกดปุ่ม 'รัน'"
+            },
+            {
+              "tier": 2,
+              "triggerAfterFails": 2,
+              "text": "ข้อต่อไปทำแบบเดียวกัน กดบล็อก nslookup แล้วกดบล็อก rank0tech.ac.th จากนั้นกด 'รัน'"
+            },
+            {
+              "tier": 3,
+              "triggerAfterFails": 3,
+              "text": "เฉลย: พิมพ์ curl http://rank0tech.ac.th กด Enter แล้วพิมพ์ nslookup rank0tech.ac.th กด Enter"
+            }
+          ]
+        },
+        {
+          "id": "reflect",
+          "label": "3. สรุปสิ่งที่ได้",
+          "showHint": false,
+          "hints": []
+        },
+        {
+          "id": "quiz",
+          "label": "4. เช็กความเข้าใจ",
+          "showHint": false,
+          "hints": []
+        }
+      ],
+      "interactionType": "boss-chaos",
+      "interaction": {
+        "phases": [
+          {
+            "id": "baseline",
+            "title": "1. ทดสอบ Baseline",
+            "instruction": "รัน curl ตรวจสถานะปกติ"
+          },
+          {
+            "id": "chaos_triggered",
+            "title": "2. คลิกหา SPOF",
+            "instruction": "คลิกปิดโหนดบนแผนผังเพื่อค้นพบ SPOF Blackout 100%"
+          },
+          {
+            "id": "proxy2_ready",
+            "title": "3. เปิด Proxy-2 + VIP",
+            "instruction": "เปิด Keepalived VIP และ Proxy-2"
+          },
+          {
+            "id": "failover_verified",
+            "title": "4. ทดสอบปิด Proxy-1 อีกครั้ง",
+            "instruction": "ซ้อมดับและยิง curl ยืนยัน Proxy-2 รับช่วงต่อ"
+          },
+          {
+            "id": "postmortem",
+            "title": "5. สรุป Post-Mortem",
+            "instruction": "เรียงลำดับเหตุการณ์ 4 ขั้นตอน"
+          }
+        ],
+        "chaosButton": {
+          "triggerLabel": "คลิกปิดโหนด Proxy-1",
+          "recoveryTestLabel": "ทดสอบปิด Proxy-1 อีกครั้ง",
+          "targetNodeId": "proxy-1",
+          "keepBackendsHealthy": true,
+          "serviceStatusNames": [
+            {
+              "path": "/",
+              "label": "หน้าหลัก (/)"
+            },
+            {
+              "path": "/library",
+              "label": "หอสมุด (/library)"
+            },
+            {
+              "path": "/register",
+              "label": "ลงทะเบียน (/register)"
+            }
+          ]
+        },
+        "failoverSteps": [
+          {
+            "id": "add-proxy-2",
+            "stepOrder": 1,
+            "buttonLabel": "เตรียมเครื่อง Proxy-2 (10.0.1.3)",
+            "description": "เตรียมเครื่องสำรองในสถานะ Standby",
+            "updatesState": {
+              "proxy2Provisioned": true,
+              "proxy2Online": true
+            }
+          },
+          {
+            "id": "enable-vip-failover",
+            "stepOrder": 2,
+            "buttonLabel": "เปิด Proxy-2 + Keepalived VIP",
+            "description": "ให้ VIP 203.0.113.10 ย้ายมาที่ Proxy-2 เมื่อ Proxy-1 ล่ม",
+            "updatesState": {
+              "failoverEnabled": true
+            }
+          }
+        ],
+        "terminal": {
+          "prompt": "lab:~$",
+          "welcomeMessage": "พิมพ์ curl http://rank0tech.ac.th เพื่อตรวจสถานะ",
+          "quickCommands": [
+            {
+              "label": "curl http://rank0tech.ac.th",
+              "command": "curl http://rank0tech.ac.th"
+            }
+          ],
+          "commands": [
+            {
+              "id": "boss-curl-ok",
+              "matchPatterns": [
+                "curl http://rank0tech.ac.th"
+              ],
+              "whenState": {
+                "proxy1Online": true
+              },
+              "outputLines": [
+                "HTTP/1.1 200 OK (Proxy-1)"
+              ],
+              "statusCode": 200,
+              "animation": {
+                "path": [
+                  "client",
+                  "vip",
+                  "proxy-1"
+                ],
+                "color": "green"
+              },
+              "completesObjectiveId": "obj-6-baseline"
+            },
+            {
+              "id": "boss-curl-failover",
+              "matchPatterns": [
+                "curl http://rank0tech.ac.th"
+              ],
+              "whenState": {
+                "proxy1Online": false,
+                "failoverEnabled": true
+              },
+              "outputLines": [
+                "HTTP/1.1 200 OK (Proxy-2 VIP Failover)"
+              ],
+              "statusCode": 200,
+              "animation": {
+                "path": [
+                  "client",
+                  "vip",
+                  "proxy-2"
+                ],
+                "color": "green"
+              },
+              "completesObjectiveId": "obj-6-failover"
+            }
+          ]
+        },
+        "incidentChain": {
+          "prompt": "เรียงลำดับ Post-Mortem 4 ขั้นตอน",
+          "correctOrderIds": [
+            "pm-1",
+            "pm-2",
+            "pm-3",
+            "pm-4"
+          ],
+          "steps": []
+        },
+        "closingMotto": "ประตูหน้าบ้านต้องมีตัวสำรอง VIP และซ้อมดับจริงเสมอ",
+        "operationalTips": [
+          {
+            "title": "VIP Failover",
+            "detail": "ใช้ Keepalived VIP กับ Reverse Proxy คู่เสมอ"
+          },
+          {
+            "title": "ซ้อมดับจริง",
+            "detail": "ทดสอบ Failover เป็นประจำเพื่อยืนยันความพร้อม"
+          }
+        ]
+      },
+      "hints": [
+        {
+          "tier": 1,
+          "triggerAfterFails": 1,
+          "text": "กดปุ่มสีฟ้า 'ดูการเดินทางของคำขอ' ในกล่องด้านล่างคำอธิบาย แล้วดูจุดที่วิ่งบนแผนผัง"
+        },
+        {
+          "tier": 1,
+          "triggerAfterFails": 1,
+          "text": "ไม่ต้องพิมพ์เองก็ได้ กดบล็อก curl แล้วกดบล็อก http://rank0tech.ac.th จากนั้นกดปุ่ม 'รัน'"
+        },
+        {
+          "tier": 2,
+          "triggerAfterFails": 2,
+          "text": "ข้อต่อไปทำแบบเดียวกัน กดบล็อก nslookup แล้วกดบล็อก rank0tech.ac.th จากนั้นกด 'รัน'"
+        },
+        {
+          "tier": 3,
+          "triggerAfterFails": 3,
+          "text": "เฉลย: พิมพ์ curl http://rank0tech.ac.th กด Enter แล้วพิมพ์ nslookup rank0tech.ac.th กด Enter"
+        }
+      ],
+      "quiz": {
+        "id": "q-0-1",
+        "question": "DNS ทำหน้าที่อะไรเมื่อเราเปิดเว็บ",
+        "singleAttempt": true,
+        "shuffleChoices": true,
+        "choices": [
+          {
+            "id": "q-0-1-c0",
+            "text": "แปลงชื่อเว็บให้เป็นเลข IP",
+            "isCorrect": true,
+            "feedback": "DNS เหมือนสมุดโทรศัพท์ เปลี่ยนชื่อที่คนจำง่าย (rank0tech.ac.th) ให้เป็นตัวเลขที่คอมพิวเตอร์ใช้ (203.0.113.10)"
+          },
+          {
+            "id": "q-0-1-c1",
+            "text": "เก็บรูปภาพและวิดีโอของเว็บ",
+            "isCorrect": false,
+            "feedback": "ลองสังเกตอาการ Error และสถาปัตยกรรมอีกครั้ง"
+          },
+          {
+            "id": "q-0-1-c2",
+            "text": "ทำให้อินเทอร์เน็ตเร็วขึ้น",
+            "isCorrect": false,
+            "feedback": "ลองสังเกตอาการ Error และสถาปัตยกรรมอีกครั้ง"
+          },
+          {
+            "id": "q-0-1-c3",
+            "text": "ตั้งรหัสผ่านให้เว็บไซต์",
+            "isCorrect": false,
+            "feedback": "ลองสังเกตอาการ Error และสถาปัตยกรรมอีกครั้ง"
+          }
+        ]
+      }
+    },
+    {
+      "id": "stage-1",
+      "order": 1,
+      "slug": "http-ports",
+      "title": "ชี้เป้าผิด เว็บก็หายทั้งมหาลัย",
+      "subtitle": "ลงมือพัง DNS ก่อนแล้วสืบหา IP จริงเพื่อกู้ระบบด้วยมือตัวเอง",
+      "badge": "ด่าน 1 · DNS & IP",
+      "estimatedMinutes": 4,
+      "skippable": true,
+      "coreIdea": "สรุปสิ่งที่คุณค้นพบจากการลงมือพังและกู้ DNS ด้วยตัวเอง",
+      "metaphor": [
+        {
+          "term": "ด่าน 1 · DNS & IP",
+          "metaphorLabel": "ชี้เป้าผิด เว็บก็หายทั้งมหาลัย",
+          "explanation": "DNS เปรียบเสมือนสมุดโทรศัพท์ของอินเทอร์เน็ต ถ้าในสมุดจดเบอร์ของมหาลัยผิด ทุกคนที่โทรหาก็ติดต่อไม่ได้ ทั้งที่มหาลัยยังเปิดอยู่ตามปกติ",
+          "icon": "shield"
+        }
+      ],
+      "vocabulary": [
+        {
+          "term": "HTTP Status (200 / 404 / 429 / 502 / 503)",
+          "shortDef": "รหัสตอบกลับมาตรฐาน: 200 สำเร็จ, 404 ไม่พบหน้า, 429 ส่งคำขอถี่เกินกำหนด, 502 Proxy ติดต่อเซิร์ฟเวอร์หลังบ้านไม่ได้, 503 หลังบ้านรับโหลดไม่ไหว",
+          "example": "rank0tech.ac.th"
+        },
+        {
+          "term": "Port (80 / 443 / 3000 / 4000 / 5000)",
+          "shortDef": "ช่องประตูของบริการบนเซิร์ฟเวอร์เครื่องหนึ่ง ทำให้หลายแอปทำงานพร้อมกันบนไอพีเดียวกันได้โดยไม่ชนกัน",
           "example": "203.0.113.10"
         }
       ],
@@ -551,19 +960,19 @@
       "objectives": [
         {
           "id": "obj-1-crash",
-          "label": "จำลอง DNS ชี้ผิดไป 203.0.113.99 แล้วลองเปิดเว็บจนล่ม",
+          "label": "แก้ DNS ให้ชี้ผิดไป 203.0.113.99 แล้วลองเปิดเว็บด้วย curl",
           "required": true,
           "act": "sabotage"
         },
         {
           "id": "obj-1-nslookup",
-          "label": "ตรวจบันทึก DNS ด้วยคำสั่ง nslookup หรือ dig rank0tech.ac.th",
+          "label": "เช็กว่า DNS ตอบ IP อะไร ด้วยคำสั่ง nslookup rank0tech.ac.th",
           "required": true,
           "act": "repair"
         },
         {
           "id": "obj-1-fix",
-          "label": "กู้ DNS กลับเป็น 203.0.113.10 แล้วทดสอบด้วย ping หรือ curl",
+          "label": "กู้ DNS กลับเป็น 203.0.113.10 แล้วทดสอบด้วย curl",
           "required": true,
           "act": "repair"
         }
@@ -577,17 +986,17 @@
             {
               "tier": 1,
               "triggerAfterFails": 1,
-              "text": "แนวคิด: ลองสวมบทผู้ดูแลที่แก้ค่า A-Record พลาดโดยสั่งเปลี่ยน DNS ในเทอร์มินัลไปยังไอพีที่ไม่มีเซิร์ฟเวอร์เปิดอยู่"
+              "text": "ข้อมูลใน DNS ที่บอกว่าชื่อเว็บอยู่ IP ไหน เรียกว่า A-Record ในเกมนี้แก้ได้ด้วยคำสั่ง dns ตามด้วย IP"
             },
             {
               "tier": 2,
               "triggerAfterFails": 2,
-              "text": "จุดสังเกต: ดูเลข IP ในกล่อง DNS บนแผนผังและจอมินิเบราว์เซอร์หลังสั่งชี้ผิด"
+              "text": "หลังแก้ DNS แล้ว ดูกล่อง DNS บนแผนผัง จะเห็นว่าลูกศรวิ่งไปหาเครื่องร้างแทน"
             },
             {
               "tier": 3,
               "triggerAfterFails": 3,
-              "text": "เฉลย: พิมพ์ `dns 203.0.113.99` จากนั้นพิมพ์ `curl http://rank0tech.ac.th` ในเทอร์มินัล"
+              "text": "เฉลย: พิมพ์ dns 203.0.113.99 กด Enter แล้วพิมพ์ curl http://rank0tech.ac.th กด Enter"
             }
           ]
         },
@@ -599,17 +1008,17 @@
             {
               "tier": 1,
               "triggerAfterFails": 1,
-              "text": "แนวคิด: เมื่อผู้ใช้เข้าเว็บไม่ได้ ให้ใช้คำสั่งตรวจดูว่าโดเมนกำลังชี้ไปไอพีใดก่อนแก้กลับไปไอพีประตูหน้าบ้านที่ถูกต้อง"
+              "text": "เริ่มจากสืบก่อน: ใช้ nslookup แบบที่ฝึกในด่าน 0 ดูว่าตอนนี้ DNS ตอบ IP อะไร"
             },
             {
               "tier": 2,
               "triggerAfterFails": 2,
-              "text": "จุดสังเกต: Proxy-1 ของมหาลัยอยู่ที่ 203.0.113.10 ส่วน 203.0.113.99 คือเครื่องร้าง"
+              "text": "เซิร์ฟเวอร์จริงของมหาลัยอยู่ที่ 203.0.113.10 ส่วน 203.0.113.99 คือเครื่องร้าง"
             },
             {
               "tier": 3,
               "triggerAfterFails": 3,
-              "text": "เฉลย: พิมพ์ `nslookup rank0tech.ac.th` จากนั้นพิมพ์ `dns 203.0.113.10` แล้วพิมพ์ `curl http://rank0tech.ac.th` เพื่อยืนยัน"
+              "text": "เฉลย: พิมพ์ nslookup rank0tech.ac.th แล้ว dns 203.0.113.10 แล้ว curl http://rank0tech.ac.th"
             }
           ]
         },
@@ -699,32 +1108,32 @@
         {
           "tier": 1,
           "triggerAfterFails": 1,
-          "text": "แนวคิด: ลองสวมบทผู้ดูแลที่แก้ค่า A-Record พลาดโดยสั่งเปลี่ยน DNS ในเทอร์มินัลไปยังไอพีที่ไม่มีเซิร์ฟเวอร์เปิดอยู่"
+          "text": "ข้อมูลใน DNS ที่บอกว่าชื่อเว็บอยู่ IP ไหน เรียกว่า A-Record ในเกมนี้แก้ได้ด้วยคำสั่ง dns ตามด้วย IP"
         },
         {
           "tier": 2,
           "triggerAfterFails": 2,
-          "text": "จุดสังเกต: ดูเลข IP ในกล่อง DNS บนแผนผังและจอมินิเบราว์เซอร์หลังสั่งชี้ผิด"
+          "text": "หลังแก้ DNS แล้ว ดูกล่อง DNS บนแผนผัง จะเห็นว่าลูกศรวิ่งไปหาเครื่องร้างแทน"
         },
         {
           "tier": 3,
           "triggerAfterFails": 3,
-          "text": "เฉลย: พิมพ์ `dns 203.0.113.99` จากนั้นพิมพ์ `curl http://rank0tech.ac.th` ในเทอร์มินัล"
+          "text": "เฉลย: พิมพ์ dns 203.0.113.99 กด Enter แล้วพิมพ์ curl http://rank0tech.ac.th กด Enter"
         },
         {
           "tier": 1,
           "triggerAfterFails": 1,
-          "text": "แนวคิด: เมื่อผู้ใช้เข้าเว็บไม่ได้ ให้ใช้คำสั่งตรวจดูว่าโดเมนกำลังชี้ไปไอพีใดก่อนแก้กลับไปไอพีประตูหน้าบ้านที่ถูกต้อง"
+          "text": "เริ่มจากสืบก่อน: ใช้ nslookup แบบที่ฝึกในด่าน 0 ดูว่าตอนนี้ DNS ตอบ IP อะไร"
         },
         {
           "tier": 2,
           "triggerAfterFails": 2,
-          "text": "จุดสังเกต: Proxy-1 ของมหาลัยอยู่ที่ 203.0.113.10 ส่วน 203.0.113.99 คือเครื่องร้าง"
+          "text": "เซิร์ฟเวอร์จริงของมหาลัยอยู่ที่ 203.0.113.10 ส่วน 203.0.113.99 คือเครื่องร้าง"
         },
         {
           "tier": 3,
           "triggerAfterFails": 3,
-          "text": "เฉลย: พิมพ์ `nslookup rank0tech.ac.th` จากนั้นพิมพ์ `dns 203.0.113.10` แล้วพิมพ์ `curl http://rank0tech.ac.th` เพื่อยืนยัน"
+          "text": "เฉลย: พิมพ์ nslookup rank0tech.ac.th แล้ว dns 203.0.113.10 แล้ว curl http://rank0tech.ac.th"
         }
       ],
       "quiz": {
@@ -763,7 +1172,7 @@
     {
       "id": "stage-2",
       "order": 2,
-      "slug": "http-ports",
+      "slug": "proxy-placement",
       "title": "ยิงผิดพอร์ต ชนกำแพง 404 และ 502",
       "subtitle": "ทดลองดับบริการหลังบ้านและยิงพาธผิด เพื่อแยกรหัส 200, 404 และ 502 จากประสบการณ์จริง",
       "badge": "ด่าน 2 · HTTP & Ports",
@@ -780,13 +1189,13 @@
       ],
       "vocabulary": [
         {
-          "term": "HTTP Status (200 / 404 / 429 / 502 / 503)",
-          "shortDef": "รหัสตอบกลับมาตรฐาน: 200 สำเร็จ, 404 ไม่พบหน้า, 429 ส่งคำขอถี่เกินกำหนด, 502 Proxy ติดต่อเซิร์ฟเวอร์หลังบ้านไม่ได้, 503 หลังบ้านรับโหลดไม่ไหว",
+          "term": "Forward Proxy vs Reverse Proxy",
+          "shortDef": "Forward Proxy อยู่ฝั่งผู้ใช้เพื่อกรองหรือซ่อนตัวตนขาออก ส่วน Reverse Proxy อยู่หน้าเซิร์ฟเวอร์เพื่อรับหน้าเสื่อและซ่อนโครงสร้างหลังบ้าน",
           "example": "rank0tech.ac.th"
         },
         {
-          "term": "Port (80 / 443 / 3000 / 4000 / 5000)",
-          "shortDef": "ช่องประตูของบริการบนเซิร์ฟเวอร์เครื่องหนึ่ง ทำให้หลายแอปทำงานพร้อมกันบนไอพีเดียวกันได้โดยไม่ชนกัน",
+          "term": "Nginx proxy_pass",
+          "shortDef": "คำสั่งใน Nginx สำหรับส่งต่อคำขอจากเส้นทาง URL (เช่น /library) ไปยังบริการหลังบ้านที่อยู่คนละพอร์ตหรือคนละเครื่อง",
           "example": "203.0.113.10"
         }
       ],
@@ -1092,7 +1501,7 @@
     {
       "id": "stage-3",
       "order": 3,
-      "slug": "proxy-placement",
+      "slug": "nginx-routing",
       "title": "เปิดหลังบ้านตรง โดนบอทยิงร่วงทันที",
       "subtitle": "ทดลองยิงหลังบ้านที่เปิดโล่งก่อน แล้ววาง Forward กับ Reverse Proxy ให้ถูกฝั่งด้วยตัวเอง",
       "badge": "ด่าน 3 · Proxy Placement",
@@ -1109,13 +1518,13 @@
       ],
       "vocabulary": [
         {
-          "term": "Forward Proxy vs Reverse Proxy",
-          "shortDef": "Forward Proxy อยู่ฝั่งผู้ใช้เพื่อกรองหรือซ่อนตัวตนขาออก ส่วน Reverse Proxy อยู่หน้าเซิร์ฟเวอร์เพื่อรับหน้าเสื่อและซ่อนโครงสร้างหลังบ้าน",
+          "term": "X-Forwarded-For (XFF)",
+          "shortDef": "HTTP Header ที่ Reverse Proxy แนบไอพีจริงของผู้ใช้งานส่งต่อให้หลังบ้าน เพื่อไม่ให้ระบบป้องกันมองว่าทุกคำขอมาจากไอพีของ Proxy ตัวเดียว",
           "example": "rank0tech.ac.th"
         },
         {
-          "term": "Nginx proxy_pass",
-          "shortDef": "คำสั่งใน Nginx สำหรับส่งต่อคำขอจากเส้นทาง URL (เช่น /library) ไปยังบริการหลังบ้านที่อยู่คนละพอร์ตหรือคนละเครื่อง",
+          "term": "Load Balancing (Round Robin)",
+          "shortDef": "การสลับแจกคำขอไปยังเซิร์ฟเวอร์หลังบ้านหลายเครื่องอย่างทั่วถึง เพื่อลดคอขวดและรองรับทราฟฟิกช่วงลงทะเบียนเรียน",
           "example": "203.0.113.10"
         }
       ],
@@ -1423,7 +1832,7 @@
     {
       "id": "stage-4",
       "order": 4,
-      "slug": "nginx-routing",
+      "slug": "load-balancing",
       "title": "ชี้เส้นทางพัง 502 + แบน Proxy ตัวเอง 429",
       "subtitle": "จับอาการ 502 บน /register และทดสอบกับดัก 429 Self-Ban ก่อนแก้ด้วย proxy_pass กับ X-Forwarded-For",
       "badge": "ด่าน 4 · Nginx & XFF",
@@ -1440,13 +1849,13 @@
       ],
       "vocabulary": [
         {
-          "term": "X-Forwarded-For (XFF)",
-          "shortDef": "HTTP Header ที่ Reverse Proxy แนบไอพีจริงของผู้ใช้งานส่งต่อให้หลังบ้าน เพื่อไม่ให้ระบบป้องกันมองว่าทุกคำขอมาจากไอพีของ Proxy ตัวเดียว",
+          "term": "Health Check",
+          "shortDef": "กลไกตรวจชีพจรเซิร์ฟเวอร์หลังบ้านเป็นระยะ หากเครื่องใดล่มจะตัดออกจากวงหมุนทันทีเพื่อลด Error 502",
           "example": "rank0tech.ac.th"
         },
         {
-          "term": "Load Balancing (Round Robin)",
-          "shortDef": "การสลับแจกคำขอไปยังเซิร์ฟเวอร์หลังบ้านหลายเครื่องอย่างทั่วถึง เพื่อลดคอขวดและรองรับทราฟฟิกช่วงลงทะเบียนเรียน",
+          "term": "Caching & Rate Limiting",
+          "shortDef": "Caching เก็บคำตอบหน้ายอดนิยมไว้จ่ายซ้ำโดยไม่กวนหลังบ้าน ส่วน Rate Limiting จำกัดจำนวนคำขอต่อไอพีเพื่อกันบอทยิงถล่ม",
           "example": "203.0.113.10"
         }
       ],
@@ -1862,7 +2271,7 @@
     {
       "id": "stage-5",
       "order": 5,
-      "slug": "load-balancing",
+      "slug": "boss-chaos",
       "title": "6 req/s ล่มเครื่องเดียว + บอทยิงถล่ม 12 req/s",
       "subtitle": "ดูคอขวด 503 และบอทยิงถล่มบนแผนผังสด ก่อนตั้ง Round Robin, Health Check และ Edge Shield",
       "badge": "ด่าน 5 · LB, Health Check & Defense",
@@ -1879,13 +2288,13 @@
       ],
       "vocabulary": [
         {
-          "term": "Health Check",
-          "shortDef": "กลไกตรวจชีพจรเซิร์ฟเวอร์หลังบ้านเป็นระยะ หากเครื่องใดล่มจะตัดออกจากวงหมุนทันทีเพื่อลด Error 502",
+          "term": "SSL Termination",
+          "shortDef": "การให้ Reverse Proxy ถอดรหัส HTTPS/TLS ที่หน้าด่าน แล้วส่งต่อภายในเป็น HTTP เพื่อประหยัด CPU ของเซิร์ฟเวอร์หลังบ้าน",
           "example": "rank0tech.ac.th"
         },
         {
-          "term": "Caching & Rate Limiting",
-          "shortDef": "Caching เก็บคำตอบหน้ายอดนิยมไว้จ่ายซ้ำโดยไม่กวนหลังบ้าน ส่วน Rate Limiting จำกัดจำนวนคำขอต่อไอพีเพื่อกันบอทยิงถล่ม",
+          "term": "SPOF & Failover (Keepalived VIP)",
+          "shortDef": "Single Point of Failure คือจุดเดียวที่ถ้าดับแล้วระบบล่มทั้งเว็บ แก้ด้วยโหนดสำรองที่ใช้ Virtual IP (VIP) สลับมารับช่วงต่ออัตโนมัติ",
           "example": "203.0.113.10"
         }
       ],
@@ -2238,7 +2647,7 @@
     {
       "id": "stage-6",
       "order": 6,
-      "slug": "boss-chaos",
+      "slug": "stage-6",
       "title": "จุดเดียวดับ ล่ม 100% กับทางแก้ด้วย VIP Failover",
       "subtitle": "ทดสอบปิดโหนดบนแผนผังเพื่อค้นหาจุด SPOF ด้วยตัวเอง แล้ววาง Proxy-2 VIP พร้อมซ้อมดับจริง",
       "badge": "ด่าน 6 · SPOF & Failover",
@@ -2255,13 +2664,13 @@
       ],
       "vocabulary": [
         {
-          "term": "SSL Termination",
-          "shortDef": "การให้ Reverse Proxy ถอดรหัส HTTPS/TLS ที่หน้าด่าน แล้วส่งต่อภายในเป็น HTTP เพื่อประหยัด CPU ของเซิร์ฟเวอร์หลังบ้าน",
+          "term": "CDN & Edge Server",
+          "shortDef": "เครือข่ายเซิร์ฟเวอร์กระจายตามภูมิภาคที่ทำหน้าที่เป็น Reverse Proxy คอยแคชไฟล์นิ่งไว้ใกล้ผู้ใช้ ลดความหน่วง (RTT) และลดแบนด์วิดท์ของ Origin",
           "example": "rank0tech.ac.th"
         },
         {
-          "term": "SPOF & Failover (Keepalived VIP)",
-          "shortDef": "Single Point of Failure คือจุดเดียวที่ถ้าดับแล้วระบบล่มทั้งเว็บ แก้ด้วยโหนดสำรองที่ใช้ Virtual IP (VIP) สลับมารับช่วงต่ออัตโนมัติ",
+          "term": "GSLB (Global Server Load Balancing)",
+          "shortDef": "การกระจายโหลดระดับโลก โดยส่งคำขอของผู้ใช้ไปยังศูนย์ข้อมูลหรือเซิร์ฟเวอร์ที่อยู่ใกล้ทางภูมิศาสตร์มากที่สุด",
           "example": "203.0.113.10"
         }
       ],

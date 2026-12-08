@@ -1598,6 +1598,19 @@ pre,
   color: #ffffff;
 }
 
+.obj-act-tag.is-learn {
+  background: var(--ok);
+  color: #ffffff;
+}
+
+.intro-steps {
+  margin: 10px 0 12px;
+  padding-left: 22px;
+  display: grid;
+  gap: 8px;
+  line-height: 1.55;
+}
+
 /* High-Contrast Ink Terminal Widget */
 .terminal-box {
   background: #141414;

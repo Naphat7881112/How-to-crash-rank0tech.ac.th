@@ -22,8 +22,24 @@
     }
 
     var stageIdx = typeof state.currentStageIndex === "number" ? state.currentStageIndex : 0;
-    var stageId = "stage-" + (stageIdx + 1);
+    var stageList = (global.GAME_DATA && global.GAME_DATA.stages) || [];
+    var stageId = stageList[stageIdx] ? stageList[stageIdx].id : "stage-" + (stageIdx + 1);
     var sd = state.stageData || {};
+
+    if (stageId === "stage-0") {
+      return {
+        statusCode: 200,
+        statusLabel: "200 OK",
+        url: url,
+        uptimePct: 100,
+        affectedStudents: 0,
+        outcome: "ok",
+        servedBy: "เซิร์ฟเวอร์มหาลัย (203.0.113.10)",
+        cacheStatus: "MISS",
+        failReason: "",
+        logLine: "GET " + path + " -> DNS=203.0.113.10 -> 200 OK"
+      };
+    }
 
     if (stageId === "stage-1") {
       var s1 = sd.s1 || {};
@@ -31,15 +47,15 @@
       if (dnsIp !== "203.0.113.10") {
         return {
           statusCode: 0,
-          statusLabel: "ERR_CONNECTION_REFUSED",
+          statusLabel: "ERR_CONNECTION_TIMED_OUT",
           url: url,
           uptimePct: 0,
           affectedStudents: 14200,
           outcome: "down",
-          servedBy: dnsIp + " (ไม่มีบริการ)",
+          servedBy: dnsIp + " (ไม่มีเครื่องอยู่)",
           cacheStatus: "NONE",
-          failReason: "DNS ของ rank0tech.ac.th ชี้ไปที่ " + dnsIp + " ซึ่งเป็นเครื่องร้าง",
-          logLine: "GET " + path + " -> DNS=" + dnsIp + " -> CONNECTION REFUSED"
+          failReason: "DNS ของ rank0tech.ac.th ชี้ไปที่ " + dnsIp + " ซึ่งไม่มีเครื่องอยู่ เบราว์เซอร์จึงรอจนหมดเวลา (Timeout)",
+          logLine: "GET " + path + " -> DNS=" + dnsIp + " -> TIMEOUT"
         };
       }
       return {
@@ -49,7 +65,7 @@
         uptimePct: 100,
         affectedStudents: 0,
         outcome: "ok",
-        servedBy: "Proxy-1 (203.0.113.10)",
+        servedBy: "เซิร์ฟเวอร์มหาลัย (203.0.113.10)",
         cacheStatus: "MISS",
         failReason: "",
         logLine: "GET " + path + " -> DNS=203.0.113.10 -> 200 OK"
@@ -771,7 +787,7 @@
     if (res.statusCode === 0) {
       return (
         '<div class="sim-err-page is-fatal">' +
-        '<div class="sim-err-code">ERR_CONNECTION_REFUSED</div>' +
+        '<div class="sim-err-code">' + escapeHtml(res.statusLabel || "ERR_CONNECTION_REFUSED") + "</div>" +
         '<h4>ไม่สามารถเข้าถึงเว็บไซต์นี้ได้</h4>' +
         "<p>เบราว์เซอร์ไม่สามารถเชื่อมต่อกับ <code>rank0tech.ac.th</code></p>" +
         '<div class="sim-err-cause">สาเหตุจำลอง: ' + escapeHtml(res.failReason) + "</div>" +
