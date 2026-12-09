@@ -55,6 +55,55 @@ function mapHints(rawHints) {
 }
 
 function buildEngineSpecForStage(stage) {
+  if (stage.id === "stage-0") {
+    return {
+      interactionType: "terminal",
+      topology: {
+        visibleNodes: ["client", "dns", "proxy-1"],
+        visibleEdges: [
+          { id: "e0-dns", from: "client", to: "dns", label: "ถามหา IP", protocol: "dns", style: "dashed" },
+          { id: "e0-http", from: "client", to: "proxy-1", label: "ขอหน้าเว็บ -> 200 OK", protocol: "https", style: "solid" }
+        ],
+        initialNodeStates: {
+          client: { label: "เบราว์เซอร์", ip: "198.51.100.42", roleLabel: "Client", status: "online" },
+          dns: { label: "DNS", ip: "198.51.100.53", port: "53", roleLabel: "สมุดโทรศัพท์ของเว็บ", status: "online" },
+          "proxy-1": { label: "เซิร์ฟเวอร์", ip: "203.0.113.10", port: "443", roleLabel: "หน้าเว็บมหาลัย", status: "online" }
+        },
+        showServiceStatusBar: false,
+        highlightNodes: ["dns", "proxy-1"]
+      },
+      interaction: {
+        prompt: "lab:~$",
+        welcomeMessage: "ลองสั่ง nslookup rank0tech.ac.th และ ping rank0tech.ac.th เพื่อดูการแปลชื่อโดเมนและ ICMP Echo Reply",
+        quickCommands: [
+          { label: "ถาม DNS", command: "nslookup rank0tech.ac.th" },
+          { label: "ตรวจ ICMP Ping", command: "ping rank0tech.ac.th" }
+        ],
+        commands: [
+          {
+            id: "cmd-0-nslookup",
+            matchPatterns: ["nslookup rank0tech.ac.th", "dig rank0tech.ac.th"],
+            outputLines: ["Server: 198.51.100.53", "Name: rank0tech.ac.th", "Address: 203.0.113.10"],
+            statusCode: 0,
+            animation: { path: ["client", "dns", "client"], color: "sky", label: "DNS Query" },
+            completesObjectiveId: "obj-0-nslookup"
+          },
+          {
+            id: "cmd-0-ping",
+            matchPatterns: ["ping rank0tech.ac.th"],
+            outputLines: [
+              "PING rank0tech.ac.th (203.0.113.10): 56 data bytes",
+              "64 bytes from 203.0.113.10: icmp_seq=1 ttl=56 time=11.4 ms (ICMP Echo Reply)"
+            ],
+            statusCode: 0,
+            animation: { path: ["client", "proxy-1", "client"], color: "green", label: "ICMP Echo Reply" },
+            completesObjectiveId: "obj-0-ping"
+          }
+        ]
+      }
+    };
+  }
+
   if (stage.id === "stage-1") {
     return {
       interactionType: "terminal",
@@ -62,7 +111,7 @@ function buildEngineSpecForStage(stage) {
         visibleNodes: ["client", "dns", "proxy-1"],
         visibleEdges: [
           { id: "e1-dns", from: "client", to: "dns", label: "ถามหา IP", protocol: "dns", style: "dashed" },
-          { id: "e1-target", from: "client", to: "proxy-1", label: "เชื่อมต่อไป 203.0.113.10", protocol: "http", style: "solid" }
+          { id: "e1-target", from: "client", to: "proxy-1", label: "เชื่อมต่อไป 203.0.113.10", protocol: "https", style: "solid" }
         ],
         initialNodeStates: {
           client: { label: "ผู้ใช้ (คุณ)", ip: "198.51.100.42", roleLabel: "Client", status: "online" },
@@ -74,12 +123,10 @@ function buildEngineSpecForStage(stage) {
       },
       interaction: {
         prompt: "lab:~$",
-        welcomeMessage: "ลองชี้ DNS ไป 203.0.113.99 เพื่อดูเว็บล่ม แล้วสืบและกู้กลับเป็น 203.0.113.10",
+        welcomeMessage: "ตรวจค่า DNS ปัจจุบันด้วย nslookup หรือ ping แล้วแก้ Record @ ในแผง Cloudflare DNS ให้ชี้ผิดไป 203.0.113.99 เพื่อทำให้เว็บล่ม",
         quickCommands: [
-          { label: "ชี้ DNS ผิด", command: "dns 203.0.113.99" },
           { label: "ตรวจ DNS", command: "nslookup rank0tech.ac.th" },
-          { label: "กู้ DNS", command: "dns 203.0.113.10" },
-          { label: "ทดสอบ curl", command: "curl http://rank0tech.ac.th" }
+          { label: "ตรวจ ICMP Ping", command: "ping rank0tech.ac.th" }
         ],
         commands: [
           {
@@ -88,15 +135,15 @@ function buildEngineSpecForStage(stage) {
             outputLines: ["Server: 198.51.100.53", "Name: rank0tech.ac.th", "Address: 203.0.113.10"],
             statusCode: 0,
             animation: { path: ["client", "dns", "client"], color: "sky", label: "DNS Query" },
-            completesObjectiveId: "obj-1-nslookup"
+            completesObjectiveId: "obj-1-check"
           },
           {
-            id: "cmd-curl-ok",
-            matchPatterns: ["curl http://rank0tech.ac.th", "ping rank0tech.ac.th"],
-            outputLines: ["HTTP/1.1 200 OK (via 203.0.113.10)"],
-            statusCode: 200,
-            animation: { path: ["client", "proxy-1", "client"], color: "green", label: "200 OK" },
-            completesObjectiveId: "obj-1-fix"
+            id: "cmd-ping-mispoint",
+            matchPatterns: ["ping rank0tech.ac.th"],
+            outputLines: ["PING rank0tech.ac.th (203.0.113.99): 56 data bytes", "Request timeout for icmp_seq 0"],
+            statusCode: 0,
+            animation: { path: ["client", "proxy-1", "client"], color: "red", label: "ICMP Timeout" },
+            completesObjectiveId: "obj-1-crash"
           }
         ]
       }
@@ -110,11 +157,11 @@ function buildEngineSpecForStage(stage) {
         visibleNodes: ["client", "proxy-1", "main-web", "offline-node"],
         visibleEdges: [
           { id: "e2-https", from: "client", to: "proxy-1", label: "HTTPS :443", protocol: "https", style: "solid" },
-          { id: "e2-main", from: "proxy-1", to: "main-web", label: "/ -> :3000", protocol: "internal", style: "solid" },
-          { id: "e2-off", from: "proxy-1", to: "offline-node", label: "/old-service -> 502", protocol: "internal", style: "dashed" }
+          { id: "e2-main", from: "proxy-1", to: "main-web", label: "main -> :3000", protocol: "internal", style: "solid" },
+          { id: "e2-off", from: "proxy-1", to: "offline-node", label: "reg -> 502", protocol: "internal", style: "dashed" }
         ],
         initialNodeStates: {
-          client: { label: "ผู้ใช้ (curl)", ip: "198.51.100.42", roleLabel: "Client", status: "online" },
+          client: { label: "ผู้ใช้ (Mini Browser)", ip: "198.51.100.42", roleLabel: "Client", status: "online" },
           "proxy-1": { label: "Proxy-1", ip: "203.0.113.10", port: "443", roleLabel: "Edge Gateway", status: "online" },
           "main-web": { label: "main-web", ip: "10.0.1.11", port: "3000", roleLabel: "เว็บหลัก", status: "online" },
           "offline-node": { label: "old-service", ip: "10.0.1.99", port: "9999", roleLabel: "บริการปิด", status: "offline" }
@@ -124,36 +171,38 @@ function buildEngineSpecForStage(stage) {
       },
       interaction: {
         prompt: "lab:~$",
-        welcomeMessage: "ทดสอบคำขอ 200, 404 และ 502 ผ่านเทอร์มินัลหรือมินิเบราว์เซอร์",
+        welcomeMessage: "ทดสอบคำขอผ่านมินิเบราว์เซอร์ (reg.rank0tech.ac.th, /secret-page และปิดโหนด main-web) และใช้ ping/nslookup ตรวจปลายทาง",
         quickCommands: [
-          { label: "curl /old-service", command: "curl http://rank0tech.ac.th/old-service" },
-          { label: "curl /secret-page", command: "curl http://rank0tech.ac.th/secret-page" },
-          { label: "curl /", command: "curl http://rank0tech.ac.th" }
+          { label: "ตรวจ DNS", command: "nslookup rank0tech.ac.th" },
+          { label: "ตรวจ ICMP Ping", command: "ping rank0tech.ac.th" }
         ],
         commands: [
           {
-            id: "cmd-curl-200",
-            matchPatterns: ["curl http://rank0tech.ac.th"],
-            outputLines: ["< HTTP/1.1 200 OK"],
-            statusCode: 200,
-            animation: { path: ["client", "proxy-1", "client"], color: "green", label: "200 OK" },
-            completesObjectiveId: "obj-2-200"
+            id: "cmd-open-old",
+            matchPatterns: ["open https://reg.rank0tech.ac.th/"],
+            outputLines: ["HTTP/1.1 502 Bad Gateway (upstream 10.0.1.99:9999 connection refused)"],
+            statusCode: 502,
+            animation: { path: ["client", "proxy-1", "client"], color: "red", label: "502 Bad Gateway" },
+            completesObjectiveId: "obj-2-old"
           },
           {
-            id: "cmd-curl-404",
-            matchPatterns: ["curl http://rank0tech.ac.th/secret-page"],
-            outputLines: ["< HTTP/1.1 404 Not Found"],
+            id: "cmd-open-404",
+            matchPatterns: ["open https://rank0tech.ac.th/secret-page"],
+            outputLines: ["HTTP/1.1 404 Not Found"],
             statusCode: 404,
             animation: { path: ["client", "proxy-1", "client"], color: "amber", label: "404 Not Found" },
             completesObjectiveId: "obj-2-404"
           },
           {
-            id: "cmd-curl-502",
-            matchPatterns: ["curl http://rank0tech.ac.th/old-service"],
-            outputLines: ["< HTTP/1.1 502 Bad Gateway"],
-            statusCode: 502,
-            animation: { path: ["client", "proxy-1", "client"], color: "red", label: "502 Bad Gateway" },
-            completesObjectiveId: "obj-2-502"
+            id: "cmd-ping-2",
+            matchPatterns: ["ping rank0tech.ac.th"],
+            outputLines: [
+              "PING rank0tech.ac.th (203.0.113.10): 56 data bytes",
+              "64 bytes from 203.0.113.10: icmp_seq=1 ttl=56 time=12.1 ms (Proxy ตอบ ICMP ได้ แม้แอปหลังบ้านดับ)"
+            ],
+            statusCode: 0,
+            animation: { path: ["client", "proxy-1", "client"], color: "red", label: "main-web Down -> 502" },
+            completesObjectiveId: "obj-2-crash"
           }
         ]
       }
@@ -289,7 +338,7 @@ function buildEngineSpecForStage(stage) {
             id: "slot-register",
             path: "reg.rank0tech.ac.th",
             label: "ปลายทางสำหรับ reg.rank0tech.ac.th",
-            defaultValue: "offline-node:9999",
+            defaultValue: "register-svc:5000",
             expectedValue: "register-svc:5000",
             options: [
               { value: "main-web:3000", label: "main-web:3000", targetNodeId: "main-web" },
@@ -356,17 +405,17 @@ function buildEngineSpecForStage(stage) {
         initialNodeStates: {
           client: { label: "ผู้ใช้", ip: "198.51.100.42", status: "online" },
           "proxy-1": { label: "Reverse Proxy", ip: "203.0.113.10", port: "443", status: "online" },
-          "web-1": { label: "web-1", ip: "10.0.1.21", port: "8080", status: "online", loadPct: 100 },
-          "web-2": { label: "web-2", ip: "10.0.1.22", port: "8080", status: "online", loadPct: 0 },
-          "web-3": { label: "web-3", ip: "10.0.1.23", port: "8080", status: "online", loadPct: 0 }
+          "web-1": { label: "web-1", ip: "10.0.1.21", port: "8080", status: "online", loadPct: 50 },
+          "web-2": { label: "web-2", ip: "10.0.1.22", port: "8080", status: "online", loadPct: 50 },
+          "web-3": { label: "web-3", ip: "10.0.1.23", port: "8080", status: "online", loadPct: 50 }
         },
         showServiceStatusBar: true,
         highlightNodes: ["proxy-1", "web-1", "web-2", "web-3"]
       },
       interaction: {
         loadBalancing: {
-          title: "5A: Load Balancing (8 วินาที)",
-          description: "แก้คอขวด 6 req/s บน web-1 (จุ 4 req/s) ด้วย Round Robin ครบ 8 วินาที",
+          title: "5A: Load Balancing Collapse (Crash)",
+          description: "สลับมาใช้ Single Backend เข้า web-1 เพียงเครื่องเดียวหรือเร่งทราฟฟิกเกินความจุ 4 req/s/เครื่อง จนคลัสเตอร์ล่มเป็น 503",
           nodes: ["web-1", "web-2", "web-3"],
           capacityPerNodeRps: 4,
           initialRps: 6,
@@ -375,24 +424,24 @@ function buildEngineSpecForStage(stage) {
             { id: "single", label: "Single Backend", description: "ส่งเข้า web-1 เครื่องเดียว" },
             { id: "round_robin", label: "Round Robin", description: "กระจายโหลดครบ 3 เครื่อง" }
           ],
-          defaultMode: "single",
-          winCondition: { maxDroppedPct: 0, holdSeconds: 8 },
-          objectiveId: "obj-5-lb"
+          defaultMode: "round_robin",
+          winCondition: { maxDroppedPct: 0, holdSeconds: 0 },
+          objectiveId: "obj-5-overload"
         },
         healthCheck: {
-          title: "5B: Health Check (6 วินาที)",
-          description: "คลิกปิด web-2 แล้วเปิด Health Check เพื่อประคองระบบครบ 6 วินาที",
+          title: "5B: Blind Failover 502 (Crash)",
+          description: "ปิด Health Check แล้วดับ web-2 (1 ใน 3 เครื่อง) เพื่อสังเกตคำขอบางส่วนหลุดเข้าเครื่องที่ปิดจนเกิด 502",
           failedNodeId: "web-2",
           incomingRps: 6,
           probeIntervalSec: 2,
           maxFails: 2,
-          winCondition: { maxDroppedPct: 0, holdSeconds: 6 },
-          objectiveId: "obj-5-hc"
+          winCondition: { maxDroppedPct: 0, holdSeconds: 0 },
+          objectiveId: "obj-5-hc-crash"
         },
         botFloodDefense: {
           botRps: 12,
           mitigations: ["Caching", "Rate Limiting", "SSL Termination"],
-          objectiveId: "obj-5-defense"
+          objectiveId: "obj-5-bot-crash"
         },
         knowledgeCards: [
           {
@@ -451,10 +500,10 @@ function buildEngineSpecForStage(stage) {
     },
     interaction: {
       phases: [
-        { id: "baseline", title: "1. ทดสอบ Baseline", instruction: "รัน curl ตรวจสถานะปกติ" },
-        { id: "chaos_triggered", title: "2. คลิกหา SPOF", instruction: "คลิกปิดโหนดบนแผนผังเพื่อค้นพบ SPOF Blackout 100%" },
-        { id: "proxy2_ready", title: "3. เปิด Proxy-2 + VIP", instruction: "เปิด Keepalived VIP และ Proxy-2" },
-        { id: "failover_verified", title: "4. ทดสอบปิด Proxy-1 อีกครั้ง", instruction: "ซ้อมดับและยิง curl ยืนยัน Proxy-2 รับช่วงต่อ" },
+        { id: "baseline", title: "1. ทดสอบ Baseline", instruction: "รีเฟรชหน้าเว็บหรือสั่ง ping เพื่อยืนยันว่าระบบยังเข้าถึงได้ก่อนทำลายจุดศูนย์กลาง" },
+        { id: "chaos_triggered", title: "2. คลิกปิด Proxy-1 หา SPOF", instruction: "คลิกปิดโหนดบนแผนผังเพื่อทำให้เกิด SPOF Blackout 100%" },
+        { id: "proxy2_ready", title: "3. เปรียบเทียบ Proxy-2 (อ้างอิง)", instruction: "ดูโครงสร้าง Keepalived VIP และ Proxy-2 เพื่อเทียบความต่างของจุดอ่อน" },
+        { id: "failover_verified", title: "4. ทดสอบสลับทราฟฟิก (อ้างอิง)", instruction: "ซ้อมดับ Proxy-1 เมื่อเปิด VIP เพื่อเทียบผลลัพธ์" },
         { id: "postmortem", title: "5. สรุป Post-Mortem", instruction: "เรียงลำดับเหตุการณ์ 4 ขั้นตอน" }
       ],
       chaosButton: {
@@ -463,9 +512,9 @@ function buildEngineSpecForStage(stage) {
         targetNodeId: "proxy-1",
         keepBackendsHealthy: true,
         serviceStatusNames: [
-          { path: "/", label: "หน้าหลัก (/)" },
-          { path: "/library", label: "หอสมุด (/library)" },
-          { path: "/register", label: "ลงทะเบียน (/register)" }
+          { path: "rank0tech.ac.th", label: "หน้าหลัก (rank0tech.ac.th)" },
+          { path: "library.rank0tech.ac.th", label: "หอสมุด (library.rank0tech.ac.th)" },
+          { path: "reg.rank0tech.ac.th", label: "ลงทะเบียน (reg.rank0tech.ac.th)" }
         ]
       },
       failoverSteps: [
@@ -473,7 +522,7 @@ function buildEngineSpecForStage(stage) {
           id: "add-proxy-2",
           stepOrder: 1,
           buttonLabel: "เตรียมเครื่อง Proxy-2 (10.0.1.3)",
-          description: "เตรียมเครื่องสำรองในสถานะ Standby",
+          description: "เตรียมเครื่องสำรองในสถานะ Standby สำหรับโหมดเทียบเคียง",
           updatesState: { proxy2Provisioned: true, proxy2Online: true }
         },
         {
@@ -486,26 +535,43 @@ function buildEngineSpecForStage(stage) {
       ],
       terminal: {
         prompt: "lab:~$",
-        welcomeMessage: "พิมพ์ curl http://rank0tech.ac.th เพื่อตรวจสถานะ",
-        quickCommands: [{ label: "curl http://rank0tech.ac.th", command: "curl http://rank0tech.ac.th" }],
+        welcomeMessage: "พิมพ์ ping rank0tech.ac.th เพื่อตรวจสถานะการตอบสนอง ICMP ของปลายทาง",
+        quickCommands: [{ label: "ping rank0tech.ac.th", command: "ping rank0tech.ac.th" }],
         commands: [
           {
-            id: "boss-curl-ok",
-            matchPatterns: ["curl http://rank0tech.ac.th"],
+            id: "boss-ping-ok",
+            matchPatterns: ["ping rank0tech.ac.th"],
             whenState: { proxy1Online: true },
-            outputLines: ["HTTP/1.1 200 OK (Proxy-1)"],
-            statusCode: 200,
+            outputLines: [
+              "PING rank0tech.ac.th (203.0.113.10): 56 data bytes",
+              "64 bytes from 203.0.113.10: icmp_seq=1 ttl=56 time=10.8 ms (Proxy-1 Online)"
+            ],
+            statusCode: 0,
             animation: { path: ["client", "vip", "proxy-1"], color: "green" },
-            completesObjectiveId: "obj-6-baseline"
+            completesObjectiveId: "obj-6-web"
           },
           {
-            id: "boss-curl-failover",
-            matchPatterns: ["curl http://rank0tech.ac.th"],
+            id: "boss-ping-down",
+            matchPatterns: ["ping rank0tech.ac.th"],
+            whenState: { proxy1Online: false, failoverEnabled: false },
+            outputLines: [
+              "PING rank0tech.ac.th (203.0.113.10): 56 data bytes",
+              "Request timeout for icmp_seq 0 (SPOF Blackout)"
+            ],
+            statusCode: 0,
+            animation: { path: ["client", "vip", "proxy-1"], color: "red" },
+            completesObjectiveId: "obj-6-spof"
+          },
+          {
+            id: "boss-ping-failover",
+            matchPatterns: ["ping rank0tech.ac.th"],
             whenState: { proxy1Online: false, failoverEnabled: true },
-            outputLines: ["HTTP/1.1 200 OK (Proxy-2 VIP Failover)"],
-            statusCode: 200,
-            animation: { path: ["client", "vip", "proxy-2"], color: "green" },
-            completesObjectiveId: "obj-6-failover"
+            outputLines: [
+              "PING rank0tech.ac.th (203.0.113.10): 56 data bytes",
+              "64 bytes from 203.0.113.10: icmp_seq=1 ttl=56 time=14.2 ms (Proxy-2 VIP Failover)"
+            ],
+            statusCode: 0,
+            animation: { path: ["client", "vip", "proxy-2"], color: "green" }
           }
         ]
       },
@@ -528,7 +594,7 @@ function buildEngineSpecForStage(stage) {
 }
 
 function buildLevelsJson(data) {
-  const slugs = ["dns-ip", "http-ports", "proxy-placement", "nginx-routing", "load-balancing", "boss-chaos"];
+  const slugs = ["first-request", "dns-ip", "http-ports", "proxy-placement", "nginx-routing", "load-balancing", "boss-chaos"];
 
   const levels = data.stages.map((stage, idx) => {
     const spec = buildEngineSpecForStage(stage);
@@ -576,7 +642,7 @@ function buildLevelsJson(data) {
         id: o.id,
         label: o.label,
         required: true,
-        act: o.act || "repair"
+        act: o.act || "sabotage"
       })),
       subPages,
       interactionType: spec.interactionType,
@@ -615,7 +681,7 @@ function buildLevelsJson(data) {
       },
       postTest: {
         title: "แบบประเมินหลังเรียน (Post-Test)",
-        description: "วัดความรู้หลังจบทั้ง 6 ด่าน 4 ข้อ (ตอบได้ครั้งเดียวต่อข้อ)",
+        description: "วัดความรู้หลังจบทั้ง 7 ด่าน (0-6) 4 ข้อ (ตอบได้ครั้งเดียวต่อข้อ)",
         optional: true,
         questions: data.postTest.map(mapQuizQuestion)
       },

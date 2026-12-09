@@ -613,7 +613,8 @@
           "enum": [
             "sabotage",
             "repair",
-            "verify"
+            "verify",
+            "learn"
           ]
         }
       }
@@ -1300,7 +1301,7 @@
                 },
                 "holdSeconds": {
                   "type": "integer",
-                  "minimum": 1
+                  "minimum": 0
                 }
               }
             },
@@ -1361,7 +1362,7 @@
                 },
                 "holdSeconds": {
                   "type": "integer",
-                  "minimum": 1
+                  "minimum": 0
                 }
               }
             },
@@ -1698,7 +1699,7 @@
         },
         "order": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 0
         },
         "slug": {
           "type": "string",

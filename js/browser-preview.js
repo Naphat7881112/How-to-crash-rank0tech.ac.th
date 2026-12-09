@@ -75,6 +75,7 @@
               ? "ON"
               : "OFF"
             : "N/A";
+    out.tlsStatus = inc ? (inc.tlsExpired ? "Expired" : "TLS 1.3") : "TLS 1.3";
     out.latencyMs =
       out.statusCode === 0 ? 0 : out.cacheStatus === "HIT" ? 4 : out.statusCode >= 500 ? 48 : 14;
     return out;
@@ -681,15 +682,15 @@
     if (inc.dnsIp !== "203.0.113.10") {
       return {
         statusCode: 0,
-        statusLabel: "ERR_CONNECTION_REFUSED",
+        statusLabel: "ERR_CONNECTION_TIMED_OUT",
         url: url,
         uptimePct: 0,
         affectedStudents: 14200,
         outcome: "down",
-        servedBy: inc.dnsIp + " (DNS ชี้ผิด)",
+        servedBy: inc.dnsIp + " (ไม่มีเครื่องทำงานอยู่)",
         cacheStatus: "NONE",
-        failReason: "DNS ของ rank0tech.ac.th ชี้ไปที่ " + inc.dnsIp + " ไม่มีบริการตอบรับ",
-        logLine: "Incident DNS=" + inc.dnsIp + " -> CONNECTION REFUSED",
+        failReason: "DNS ของ rank0tech.ac.th ชี้ไปที่ " + inc.dnsIp + " ซึ่งไม่มีเครื่องทำงานอยู่ คำขอจึงรอจนหมดเวลา (Timeout)",
+        logLine: "Incident DNS=" + inc.dnsIp + " -> CONNECTION TIMED OUT",
         loads: [0, 0, 0]
       };
     }
@@ -880,7 +881,7 @@
         '<div class="sim-err-page is-fatal">' +
         '<div class="sim-err-code">ERR_CERT_DATE_INVALID</div>' +
         "<h4>การเชื่อมต่อไม่ปลอดภัย (ใบรับรอง TLS หมดอายุ)</h4>" +
-        "<p>ใบรับรอง HTTPS ของ <code>" + escapeHtml(displayHost) + "</code> หมดอายุที่ Reverse Proxy ใช้คำสั่ง <code>ssl renew</code> หรือต่ออายุผ่าน ACME</p>" +
+        "<p>ใบรับรอง HTTPS ของ <code>" + escapeHtml(displayHost) + "</code> หมดอายุที่ Reverse Proxy (เทียบเท่ารหัสเฉพาะของ Cloudflare: <code>526 Invalid SSL Certificate</code>) ต่ออายุด้วยคำสั่ง <code>certbot renew</code> หรือปุ่ม ACME ในแผงระบบ</p>" +
         '<div class="sim-err-cause">สาเหตุจำลอง: ' + escapeHtml(res.failReason) + "</div>" +
         "</div>"
       );
@@ -1192,13 +1193,19 @@
                 ? "is-warn"
                 : "is-err";
         var metaText =
-          (row.servedBy || "-") +
-          " · Cache:" +
-          (row.cacheStatus || "NONE") +
-          " · Gzip:" +
-          (row.encoding === "gzip" ? "on" : "off") +
-          " · XFF:" +
-          (row.xffStatus || "N/A");
+          row.badgeType === "dns" || row.badgeType === "ping"
+            ? row.servedBy || "-"
+            : (row.servedBy || "-") +
+              " · TLS:" +
+              (row.tlsStatus || "TLS 1.3") +
+              " · Cache:" +
+              (row.cacheStatus || "NONE") +
+              " · Gzip:" +
+              (row.encoding === "gzip" ? "on" : "identity") +
+              " · WAF:" +
+              (row.wafStatus || "PASS") +
+              " · XFF:" +
+              (row.xffStatus || "N/A");
         return (
           "<tr>" +
           '<td class="trace-ts">' + escapeHtml(row.ts || "") + "</td>" +

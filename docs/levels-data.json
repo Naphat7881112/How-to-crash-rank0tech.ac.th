@@ -1,8 +1,8 @@
 {
-  "schemaVersion": "3.2.0",
+  "schemaVersion": "3.3.0",
   "gameMeta": {
     "title": "How to crash rank0tech.ac.th",
-    "subtitle": "ลองทำให้เว็บมหาลัยจำลองล่ม แล้วฝึกกู้ระบบกลับคืน",
+    "subtitle": "แคมเปญหลัก: พังระบบให้เข้าใจจุดอ่อน · โหมดเคสปริศนา: แก้ระบบจริง 5 คดี",
     "domain": "rank0tech.ac.th",
     "publicIp": "203.0.113.10",
     "estimatedPlaytimeMinutes": {
@@ -28,8 +28,8 @@
       "stageRef": "ด่าน 1",
       "severity": "critical",
       "symptom": "เปิด rank0tech.ac.th ไม่ขึ้น เบราว์เซอร์หมุนค้างจนขึ้น Timeout (รอนานจนหมดเวลา) ทั้งที่เซิร์ฟเวอร์จริงยังเปิดอยู่",
-      "cause": "A-Record ของ rank0tech.ac.th ชี้ไปไอพีร้าง 203.0.113.99 ที่ไม่มีเครื่องอยู่ แทนเซิร์ฟเวอร์จริงของมหาลัย (203.0.113.10)",
-      "prevention": "ใช้ระบบจัดการ DNS ที่มี Access Control และตรวจ DNS Resolution ด้วย nslookup หรือ dig หลังแก้ทุกครั้ง"
+      "cause": "A-Record ของ rank0tech.ac.th ชี้ไปที่ 203.0.113.99 ซึ่งเป็นเครื่องที่ไม่ทำงาน แทนเซิร์ฟเวอร์จริงของมหาลัย (203.0.113.10)",
+      "prevention": "ตรวจสอบสิทธิ์แก้ DNS และเช็กผลด้วย nslookup หรือ ping หลังปรับระเบียนทุกครั้ง"
     },
     {
       "id": "crash-http",
@@ -54,12 +54,12 @@
     {
       "id": "crash-502",
       "code": "BAD_PROXY_PASS",
-      "title": "ตั้งค่า Nginx proxy_pass ชี้โหนดตาย",
+      "title": "ตั้งค่า Nginx proxy_pass ชี้โหนดที่หยุดทำงาน",
       "stageRef": "ด่าน 4",
       "severity": "critical",
-      "symptom": "กดเข้า /library หรือ /register แล้วเจอหน้า Nginx 502 Bad Gateway ทันทีทั้งที่หน้าแรก (/) ยังเข้าได้",
-      "cause": "ค่า proxy_pass ชี้ไปยัง offline-node:9999 หรือผิดพอร์ตของ service หลังบ้าน",
-      "prevention": "ตรวจสอบ upstream hostname และ port ในไฟล์ Nginx ด้วย nginx -t และทดสอบทีละ route หลัง Reload"
+      "symptom": "เปิด library.rank0tech.ac.th หรือ reg.rank0tech.ac.th แล้วเจอหน้า Nginx 502 Bad Gateway ทันทีทั้งที่หน้าหลัก (rank0tech.ac.th) ยังเข้าได้",
+      "cause": "ค่า proxy_pass ในบล็อก server_name ชี้ไปยัง offline-node:9999 หรือผิดพอร์ตของ service หลังบ้าน",
+      "prevention": "ตรวจสอบ server_name, upstream hostname และ port ในไฟล์ Nginx ด้วย nginx -t และทดสอบทีละซับโดเมนหลัง Reload"
     },
     {
       "id": "crash-xff-ban",
@@ -142,7 +142,7 @@
         },
         {
           "id": "pre-2",
-          "question": "หากหน้าแรกของเว็บยังเข้าได้ปกติ แต่พอกดเข้าหน้า /register แล้วได้รหัส 502 Bad Gateway สาเหตุที่ตรงที่สุดคือข้อใด",
+          "question": "หากหน้าแรกของเว็บยังเข้าได้ปกติ แต่พอกดเข้าหน้า reg.rank0tech.ac.th แล้วได้รหัส 502 Bad Gateway สาเหตุที่ตรงที่สุดคือข้อใด",
           "singleAttempt": true,
           "shuffleChoices": true,
           "choices": [
@@ -160,7 +160,7 @@
             },
             {
               "id": "pre-2-c2",
-              "text": "Proxy ติดต่อบริการหลังบ้านของ /register ไม่ได้ หรือส่งไปพอร์ตที่ปิดอยู่",
+              "text": "Proxy ติดต่อบริการหลังบ้านของ reg.rank0tech.ac.th ไม่ได้ หรือส่งไปพอร์ตที่ปิดอยู่",
               "isCorrect": true,
               "feedback": "502 Bad Gateway แปลว่าประตูหน้าบ้าน (Proxy) ยังทำงานอยู่ แต่ไม่สามารถรับคำตอบที่ถูกต้องจากเซิร์ฟเวอร์หลังบ้าน (Upstream) ได้"
             },
@@ -224,7 +224,7 @@
             },
             {
               "id": "pre-4-c2",
-              "text": "เปิดได้เฉพาะหน้า /library",
+              "text": "เปิดได้เฉพาะหน้า library.rank0tech.ac.th",
               "isCorrect": false,
               "feedback": "ลองสังเกตอาการ Error และสถาปัตยกรรมอีกครั้ง"
             },
@@ -240,36 +240,36 @@
     },
     "postTest": {
       "title": "แบบประเมินหลังเรียน (Post-Test)",
-      "description": "วัดความรู้หลังจบทั้ง 6 ด่าน 4 ข้อ (ตอบได้ครั้งเดียวต่อข้อ)",
+      "description": "วัดความรู้หลังจบทั้ง 7 ด่าน (0-6) 4 ข้อ (ตอบได้ครั้งเดียวต่อข้อ)",
       "optional": true,
       "questions": [
         {
           "id": "post-1",
-          "question": "ทำไมในด่านที่ 4 เมื่อเปิด Rate Limiting โดยยังไม่ส่งต่อ Header X-Forwarded-For ถึงทำให้ผู้ใช้ทั้งหมดโดน 429 พร้อมกัน",
+          "question": "หากเปิด Rate Limiting แล้วพบว่าผู้ใช้ทั้งหมดโดน 429 พร้อมกัน โดยหลังบ้านมองเห็นทุกคำขอเป็นไอพีของ Reverse Proxy (10.0.1.2) ตัวเดียว ปัญหานี้เกิดจากการไม่ส่งต่อ HTTP Header ใด",
           "singleAttempt": true,
           "shuffleChoices": true,
           "choices": [
             {
               "id": "post-1-c0",
-              "text": "DNS ชี้ไป 203.0.113.99",
+              "text": "Content-Type",
               "isCorrect": false,
               "feedback": "ลองสังเกตอาการ Error และสถาปัตยกรรมอีกครั้ง"
             },
             {
               "id": "post-1-c1",
-              "text": "หลังบ้านเห็นไอพีของ Reverse Proxy เป็นคนยิงคนเดียว จึงแบนไอพี Proxy",
+              "text": "X-Forwarded-For",
               "isCorrect": true,
-              "feedback": "เมื่อ Proxy ไม่ส่ง X-Forwarded-For ไปด้วย หลังบ้านจะมองเห็น Remote IP เป็นของ Proxy เครื่องเดียว พอคำขอรวมเกินขีดจำกัดจึงสั่งแบนทั้งระบบ"
+              "feedback": "Header X-Forwarded-For ใช้ส่งต่อไอพีจริงของไคลเอนต์จาก Reverse Proxy ไปยังหลังบ้าน เพื่อไม่ให้ระบบ Rate Limit มองทุกคำขอเป็นไอพีของ Proxy เครื่องเดียว"
             },
             {
               "id": "post-1-c2",
-              "text": "Nginx ปิดพอร์ต 443 อัตโนมัติ",
+              "text": "Cache-Control",
               "isCorrect": false,
               "feedback": "ลองสังเกตอาการ Error และสถาปัตยกรรมอีกครั้ง"
             },
             {
               "id": "post-1-c3",
-              "text": "Health Check ตัด web-2 ออกจากระบบ",
+              "text": "Accept-Language",
               "isCorrect": false,
               "feedback": "ลองสังเกตอาการ Error และสถาปัตยกรรมอีกครั้ง"
             }
@@ -378,7 +378,7 @@
       "prompt": "สรุปแนวทางออกแบบและตรวจสอบสาเหตุเว็บล่ม",
       "impactPart": {
         "id": "cap-1",
-        "question": "ส่วนที่ 1: เมื่อผู้ใช้เปิด https://rank0tech.ac.th/register ต้องใช้กลไกใดจากหน้าด่านถึงหลังบ้านจึงจะไม่เปิดช่องโหว่ให้ล่มง่าย",
+        "question": "ส่วนที่ 1: เมื่อผู้ใช้เปิด https://reg.rank0tech.ac.th ต้องใช้กลไกใดจากหน้าด่านถึงหลังบ้านจึงจะไม่เปิดช่องโหว่ให้ล่มง่าย",
         "singleAttempt": true,
         "shuffleChoices": true,
         "choices": [
@@ -446,7 +446,7 @@
         {
           "id": "fb-2",
           "type": "rating",
-          "prompt": "การได้ลองทำให้เว็บพังก่อนแล้วค่อยซ่อม ช่วยให้จำอาการ Error ได้ดีขึ้นแค่ไหน",
+          "prompt": "การได้ลองทำให้เว็บพังในแคมเปญหลัก แล้วไปไล่แก้ในโหมดเคสปริศนา ช่วยให้จำอาการและสาเหตุได้ดีขึ้นแค่ไหน",
           "scaleMin": 1,
           "scaleMax": 5,
           "minLabel": "น้อย",
@@ -468,13 +468,13 @@
     {
       "id": "stage-0",
       "order": 0,
-      "slug": "dns-ip",
+      "slug": "first-request",
       "title": "เปิดเว็บมหาลัยครั้งแรก",
       "subtitle": "ดูว่าตอนเปิดเว็บ เบื้องหลังเกิดอะไรขึ้น แล้วลองพิมพ์คำสั่งแรกของคุณ",
       "badge": "ด่าน 0 · ฝึกก่อนเริ่ม",
       "estimatedMinutes": 4,
       "skippable": true,
-      "coreIdea": "คุณพร้อมเข้าเวรแล้ว นี่คือ 3 อย่างที่จะได้ใช้ตลอดเกม",
+      "coreIdea": "คุณพร้อมเข้าเวรแล้ว นี่คือ 3 กลไกพื้นฐานที่จะได้ใช้ตลอดเกม",
       "metaphor": [
         {
           "term": "ด่าน 0 · ฝึกก่อนเริ่ม",
@@ -499,125 +499,71 @@
       "topology": {
         "visibleNodes": [
           "client",
-          "vip",
-          "proxy-1",
-          "proxy-2",
-          "web-1",
-          "web-2",
-          "web-3"
+          "dns",
+          "proxy-1"
         ],
         "visibleEdges": [
           {
-            "id": "e6-c-vip",
+            "id": "e0-dns",
             "from": "client",
-            "to": "vip",
-            "label": "VIP :443",
-            "protocol": "https",
-            "style": "solid"
-          },
-          {
-            "id": "e6-vip-p1",
-            "from": "vip",
-            "to": "proxy-1",
-            "protocol": "internal",
-            "style": "solid"
-          },
-          {
-            "id": "e6-vip-p2",
-            "from": "vip",
-            "to": "proxy-2",
-            "label": "Failover",
-            "protocol": "failover",
+            "to": "dns",
+            "label": "ถามหา IP",
+            "protocol": "dns",
             "style": "dashed"
           },
           {
-            "id": "e6-p1-w1",
-            "from": "proxy-1",
-            "to": "web-1",
-            "protocol": "internal",
-            "style": "solid"
-          },
-          {
-            "id": "e6-p1-w2",
-            "from": "proxy-1",
-            "to": "web-2",
-            "protocol": "internal",
-            "style": "solid"
-          },
-          {
-            "id": "e6-p1-w3",
-            "from": "proxy-1",
-            "to": "web-3",
-            "protocol": "internal",
+            "id": "e0-http",
+            "from": "client",
+            "to": "proxy-1",
+            "label": "ขอหน้าเว็บ -> 200 OK",
+            "protocol": "https",
             "style": "solid"
           }
         ],
         "initialNodeStates": {
           "client": {
-            "label": "ผู้ใช้",
+            "label": "เบราว์เซอร์",
             "ip": "198.51.100.42",
+            "roleLabel": "Client",
             "status": "online"
           },
-          "vip": {
-            "label": "VIP กลาง",
-            "ip": "203.0.113.10",
-            "port": "443",
+          "dns": {
+            "label": "DNS",
+            "ip": "198.51.100.53",
+            "port": "53",
+            "roleLabel": "สมุดโทรศัพท์ของเว็บ",
             "status": "online"
           },
           "proxy-1": {
-            "label": "Proxy-1",
-            "ip": "10.0.1.2",
+            "label": "เซิร์ฟเวอร์",
+            "ip": "203.0.113.10",
             "port": "443",
-            "status": "online"
-          },
-          "proxy-2": {
-            "label": "Proxy-2",
-            "ip": "10.0.1.3",
-            "port": "443",
-            "status": "standby"
-          },
-          "web-1": {
-            "label": "web-1",
-            "ip": "10.0.1.21",
-            "port": "8080",
-            "status": "online"
-          },
-          "web-2": {
-            "label": "web-2",
-            "ip": "10.0.1.22",
-            "port": "8080",
-            "status": "online"
-          },
-          "web-3": {
-            "label": "web-3",
-            "ip": "10.0.1.23",
-            "port": "8080",
+            "roleLabel": "หน้าเว็บมหาลัย",
             "status": "online"
           }
         },
-        "showServiceStatusBar": true,
+        "showServiceStatusBar": false,
         "highlightNodes": [
-          "vip",
-          "proxy-1",
-          "proxy-2"
+          "dns",
+          "proxy-1"
         ]
       },
       "objectives": [
         {
           "id": "obj-0-watch",
-          "label": "กดปุ่ม 'ดูการเดินทางของคำขอ' แล้วดูจุดที่วิ่งบนแผนผัง",
-          "required": true,
-          "act": "learn"
-        },
-        {
-          "id": "obj-0-curl",
-          "label": "ขอหน้าเว็บด้วยคำสั่ง curl http://rank0tech.ac.th",
+          "label": "กดปุ่ม 'ดูการเดินทางของคำขอ' แล้วดูลูกศรไป-กลับบนแผนผัง",
           "required": true,
           "act": "learn"
         },
         {
           "id": "obj-0-nslookup",
           "label": "ถาม DNS ว่าเว็บอยู่ IP อะไร ด้วยคำสั่ง nslookup rank0tech.ac.th",
+          "required": true,
+          "act": "learn"
+        },
+        {
+          "id": "obj-0-ping",
+          "label": "ทดสอบว่าเครื่องเซิร์ฟเวอร์ตอบกลับไหม ด้วยคำสั่ง ping rank0tech.ac.th",
           "required": true,
           "act": "learn"
         }
@@ -631,7 +577,7 @@
             {
               "tier": 1,
               "triggerAfterFails": 1,
-              "text": "กดปุ่มสีฟ้า 'ดูการเดินทางของคำขอ' ในกล่องด้านล่างคำอธิบาย แล้วดูจุดที่วิ่งบนแผนผัง"
+              "text": "กดปุ่มสีฟ้า 'ดูการเดินทางของคำขอ' ในกล่องด้านล่างคำอธิบาย แล้วดูจุดที่วิ่งไป-กลับบนแผนผัง"
             }
           ]
         },
@@ -643,17 +589,17 @@
             {
               "tier": 1,
               "triggerAfterFails": 1,
-              "text": "ไม่ต้องพิมพ์เองก็ได้ กดบล็อก curl แล้วกดบล็อก http://rank0tech.ac.th จากนั้นกดปุ่ม 'รัน'"
+              "text": "ไม่ต้องพิมพ์เองก็ได้ กดบล็อก nslookup แล้วกดบล็อก rank0tech.ac.th จากนั้นกดปุ่ม 'รัน'"
             },
             {
               "tier": 2,
               "triggerAfterFails": 2,
-              "text": "ข้อต่อไปทำแบบเดียวกัน กดบล็อก nslookup แล้วกดบล็อก rank0tech.ac.th จากนั้นกด 'รัน'"
+              "text": "ข้อต่อไปทำแบบเดียวกัน กดบล็อก ping แล้วกดบล็อก rank0tech.ac.th จากนั้นกด 'รัน'"
             },
             {
               "tier": 3,
               "triggerAfterFails": 3,
-              "text": "เฉลย: พิมพ์ curl http://rank0tech.ac.th กด Enter แล้วพิมพ์ nslookup rank0tech.ac.th กด Enter"
+              "text": "เฉลย: พิมพ์ nslookup rank0tech.ac.th กด Enter แล้วพิมพ์ ping rank0tech.ac.th กด Enter"
             }
           ]
         },
@@ -670,152 +616,64 @@
           "hints": []
         }
       ],
-      "interactionType": "boss-chaos",
+      "interactionType": "terminal",
       "interaction": {
-        "phases": [
+        "prompt": "lab:~$",
+        "welcomeMessage": "ลองสั่ง nslookup rank0tech.ac.th และ ping rank0tech.ac.th เพื่อดูการแปลชื่อโดเมนและ ICMP Echo Reply",
+        "quickCommands": [
           {
-            "id": "baseline",
-            "title": "1. ทดสอบ Baseline",
-            "instruction": "รัน curl ตรวจสถานะปกติ"
+            "label": "ถาม DNS",
+            "command": "nslookup rank0tech.ac.th"
           },
           {
-            "id": "chaos_triggered",
-            "title": "2. คลิกหา SPOF",
-            "instruction": "คลิกปิดโหนดบนแผนผังเพื่อค้นพบ SPOF Blackout 100%"
-          },
-          {
-            "id": "proxy2_ready",
-            "title": "3. เปิด Proxy-2 + VIP",
-            "instruction": "เปิด Keepalived VIP และ Proxy-2"
-          },
-          {
-            "id": "failover_verified",
-            "title": "4. ทดสอบปิด Proxy-1 อีกครั้ง",
-            "instruction": "ซ้อมดับและยิง curl ยืนยัน Proxy-2 รับช่วงต่อ"
-          },
-          {
-            "id": "postmortem",
-            "title": "5. สรุป Post-Mortem",
-            "instruction": "เรียงลำดับเหตุการณ์ 4 ขั้นตอน"
+            "label": "ตรวจ ICMP Ping",
+            "command": "ping rank0tech.ac.th"
           }
         ],
-        "chaosButton": {
-          "triggerLabel": "คลิกปิดโหนด Proxy-1",
-          "recoveryTestLabel": "ทดสอบปิด Proxy-1 อีกครั้ง",
-          "targetNodeId": "proxy-1",
-          "keepBackendsHealthy": true,
-          "serviceStatusNames": [
-            {
-              "path": "/",
-              "label": "หน้าหลัก (/)"
-            },
-            {
-              "path": "/library",
-              "label": "หอสมุด (/library)"
-            },
-            {
-              "path": "/register",
-              "label": "ลงทะเบียน (/register)"
-            }
-          ]
-        },
-        "failoverSteps": [
+        "commands": [
           {
-            "id": "add-proxy-2",
-            "stepOrder": 1,
-            "buttonLabel": "เตรียมเครื่อง Proxy-2 (10.0.1.3)",
-            "description": "เตรียมเครื่องสำรองในสถานะ Standby",
-            "updatesState": {
-              "proxy2Provisioned": true,
-              "proxy2Online": true
-            }
+            "id": "cmd-0-nslookup",
+            "matchPatterns": [
+              "nslookup rank0tech.ac.th",
+              "dig rank0tech.ac.th"
+            ],
+            "outputLines": [
+              "Server: 198.51.100.53",
+              "Name: rank0tech.ac.th",
+              "Address: 203.0.113.10"
+            ],
+            "statusCode": 0,
+            "animation": {
+              "path": [
+                "client",
+                "dns",
+                "client"
+              ],
+              "color": "sky",
+              "label": "DNS Query"
+            },
+            "completesObjectiveId": "obj-0-nslookup"
           },
           {
-            "id": "enable-vip-failover",
-            "stepOrder": 2,
-            "buttonLabel": "เปิด Proxy-2 + Keepalived VIP",
-            "description": "ให้ VIP 203.0.113.10 ย้ายมาที่ Proxy-2 เมื่อ Proxy-1 ล่ม",
-            "updatesState": {
-              "failoverEnabled": true
-            }
-          }
-        ],
-        "terminal": {
-          "prompt": "lab:~$",
-          "welcomeMessage": "พิมพ์ curl http://rank0tech.ac.th เพื่อตรวจสถานะ",
-          "quickCommands": [
-            {
-              "label": "curl http://rank0tech.ac.th",
-              "command": "curl http://rank0tech.ac.th"
-            }
-          ],
-          "commands": [
-            {
-              "id": "boss-curl-ok",
-              "matchPatterns": [
-                "curl http://rank0tech.ac.th"
+            "id": "cmd-0-ping",
+            "matchPatterns": [
+              "ping rank0tech.ac.th"
+            ],
+            "outputLines": [
+              "PING rank0tech.ac.th (203.0.113.10): 56 data bytes",
+              "64 bytes from 203.0.113.10: icmp_seq=1 ttl=56 time=11.4 ms (ICMP Echo Reply)"
+            ],
+            "statusCode": 0,
+            "animation": {
+              "path": [
+                "client",
+                "proxy-1",
+                "client"
               ],
-              "whenState": {
-                "proxy1Online": true
-              },
-              "outputLines": [
-                "HTTP/1.1 200 OK (Proxy-1)"
-              ],
-              "statusCode": 200,
-              "animation": {
-                "path": [
-                  "client",
-                  "vip",
-                  "proxy-1"
-                ],
-                "color": "green"
-              },
-              "completesObjectiveId": "obj-6-baseline"
+              "color": "green",
+              "label": "ICMP Echo Reply"
             },
-            {
-              "id": "boss-curl-failover",
-              "matchPatterns": [
-                "curl http://rank0tech.ac.th"
-              ],
-              "whenState": {
-                "proxy1Online": false,
-                "failoverEnabled": true
-              },
-              "outputLines": [
-                "HTTP/1.1 200 OK (Proxy-2 VIP Failover)"
-              ],
-              "statusCode": 200,
-              "animation": {
-                "path": [
-                  "client",
-                  "vip",
-                  "proxy-2"
-                ],
-                "color": "green"
-              },
-              "completesObjectiveId": "obj-6-failover"
-            }
-          ]
-        },
-        "incidentChain": {
-          "prompt": "เรียงลำดับ Post-Mortem 4 ขั้นตอน",
-          "correctOrderIds": [
-            "pm-1",
-            "pm-2",
-            "pm-3",
-            "pm-4"
-          ],
-          "steps": []
-        },
-        "closingMotto": "ประตูหน้าบ้านต้องมีตัวสำรอง VIP และซ้อมดับจริงเสมอ",
-        "operationalTips": [
-          {
-            "title": "VIP Failover",
-            "detail": "ใช้ Keepalived VIP กับ Reverse Proxy คู่เสมอ"
-          },
-          {
-            "title": "ซ้อมดับจริง",
-            "detail": "ทดสอบ Failover เป็นประจำเพื่อยืนยันความพร้อม"
+            "completesObjectiveId": "obj-0-ping"
           }
         ]
       },
@@ -823,22 +681,22 @@
         {
           "tier": 1,
           "triggerAfterFails": 1,
-          "text": "กดปุ่มสีฟ้า 'ดูการเดินทางของคำขอ' ในกล่องด้านล่างคำอธิบาย แล้วดูจุดที่วิ่งบนแผนผัง"
+          "text": "กดปุ่มสีฟ้า 'ดูการเดินทางของคำขอ' ในกล่องด้านล่างคำอธิบาย แล้วดูจุดที่วิ่งไป-กลับบนแผนผัง"
         },
         {
           "tier": 1,
           "triggerAfterFails": 1,
-          "text": "ไม่ต้องพิมพ์เองก็ได้ กดบล็อก curl แล้วกดบล็อก http://rank0tech.ac.th จากนั้นกดปุ่ม 'รัน'"
+          "text": "ไม่ต้องพิมพ์เองก็ได้ กดบล็อก nslookup แล้วกดบล็อก rank0tech.ac.th จากนั้นกดปุ่ม 'รัน'"
         },
         {
           "tier": 2,
           "triggerAfterFails": 2,
-          "text": "ข้อต่อไปทำแบบเดียวกัน กดบล็อก nslookup แล้วกดบล็อก rank0tech.ac.th จากนั้นกด 'รัน'"
+          "text": "ข้อต่อไปทำแบบเดียวกัน กดบล็อก ping แล้วกดบล็อก rank0tech.ac.th จากนั้นกด 'รัน'"
         },
         {
           "tier": 3,
           "triggerAfterFails": 3,
-          "text": "เฉลย: พิมพ์ curl http://rank0tech.ac.th กด Enter แล้วพิมพ์ nslookup rank0tech.ac.th กด Enter"
+          "text": "เฉลย: พิมพ์ nslookup rank0tech.ac.th กด Enter แล้วพิมพ์ ping rank0tech.ac.th กด Enter"
         }
       ],
       "quiz": {
@@ -877,13 +735,13 @@
     {
       "id": "stage-1",
       "order": 1,
-      "slug": "http-ports",
+      "slug": "dns-ip",
       "title": "ชี้เป้าผิด เว็บก็หายทั้งมหาลัย",
-      "subtitle": "ลงมือพัง DNS ก่อนแล้วสืบหา IP จริงเพื่อกู้ระบบด้วยมือตัวเอง",
+      "subtitle": "ทดลองชี้ระเบียน A-Record ในแผง DNS ให้พัง แล้วสังเกตอาการ Timeout",
       "badge": "ด่าน 1 · DNS & IP",
       "estimatedMinutes": 4,
       "skippable": true,
-      "coreIdea": "สรุปสิ่งที่คุณค้นพบจากการลงมือพังและกู้ DNS ด้วยตัวเอง",
+      "coreIdea": "สรุปสิ่งที่คุณค้นพบจากการทำ DNS ชี้ผิดเครื่อง",
       "metaphor": [
         {
           "term": "ด่าน 1 · DNS & IP",
@@ -904,7 +762,7 @@
           "example": "203.0.113.10"
         }
       ],
-      "learningTakeaway": "ลงมือพัง DNS ก่อนแล้วสืบหา IP จริงเพื่อกู้ระบบด้วยมือตัวเอง",
+      "learningTakeaway": "ทดลองชี้ระเบียน A-Record ในแผง DNS ให้พัง แล้วสังเกตอาการ Timeout",
       "topology": {
         "visibleNodes": [
           "client",
@@ -925,7 +783,7 @@
             "from": "client",
             "to": "proxy-1",
             "label": "เชื่อมต่อไป 203.0.113.10",
-            "protocol": "http",
+            "protocol": "https",
             "style": "solid"
           }
         ],
@@ -959,78 +817,50 @@
       },
       "objectives": [
         {
+          "id": "obj-1-check",
+          "label": "ตรวจสถานะปกติด้วย nslookup rank0tech.ac.th หรือ ping rank0tech.ac.th",
+          "required": true,
+          "act": "learn"
+        },
+        {
           "id": "obj-1-crash",
-          "label": "แก้ DNS ให้ชี้ผิดไป 203.0.113.99 แล้วลองเปิดเว็บด้วย curl",
+          "label": "กด Edit ระเบียน @ ในแผง DNS Management แก้เป็น 203.0.113.99 แล้ว Save จากนั้นทดสอบด้วย ping หรือรีโหลดเว็บจำลอง",
           "required": true,
           "act": "sabotage"
-        },
-        {
-          "id": "obj-1-nslookup",
-          "label": "เช็กว่า DNS ตอบ IP อะไร ด้วยคำสั่ง nslookup rank0tech.ac.th",
-          "required": true,
-          "act": "repair"
-        },
-        {
-          "id": "obj-1-fix",
-          "label": "กู้ DNS กลับเป็น 203.0.113.10 แล้วทดสอบด้วย curl",
-          "required": true,
-          "act": "repair"
         }
       ],
       "subPages": [
         {
           "id": "sabotage",
-          "label": "1. ลองทำให้พัง (DNS)",
+          "label": "1. ชี้ DNS ให้พัง",
           "showHint": true,
           "hints": [
             {
               "tier": 1,
               "triggerAfterFails": 1,
-              "text": "ข้อมูลใน DNS ที่บอกว่าชื่อเว็บอยู่ IP ไหน เรียกว่า A-Record ในเกมนี้แก้ได้ด้วยคำสั่ง dns ตามด้วย IP"
+              "text": "เริ่มจากพิมพ์ `nslookup rank0tech.ac.th` หรือ `ping rank0tech.ac.th` ในเทอร์มินัลเพื่อเช็กค่าก่อนพัง"
             },
             {
               "tier": 2,
               "triggerAfterFails": 2,
-              "text": "หลังแก้ DNS แล้ว ดูกล่อง DNS บนแผนผัง จะเห็นว่าลูกศรวิ่งไปหาเครื่องร้างแทน"
+              "text": "ในกล่อง DNS management ด้านบน กดปุ่ม Edit ที่แถว `A | @` เปลี่ยน IPv4 address เป็น `203.0.113.99` แล้วกด Save"
             },
             {
               "tier": 3,
               "triggerAfterFails": 3,
-              "text": "เฉลย: พิมพ์ dns 203.0.113.99 กด Enter แล้วพิมพ์ curl http://rank0tech.ac.th กด Enter"
-            }
-          ]
-        },
-        {
-          "id": "repair",
-          "label": "2. สืบและกู้ DNS",
-          "showHint": true,
-          "hints": [
-            {
-              "tier": 1,
-              "triggerAfterFails": 1,
-              "text": "เริ่มจากสืบก่อน: ใช้ nslookup แบบที่ฝึกในด่าน 0 ดูว่าตอนนี้ DNS ตอบ IP อะไร"
-            },
-            {
-              "tier": 2,
-              "triggerAfterFails": 2,
-              "text": "เซิร์ฟเวอร์จริงของมหาลัยอยู่ที่ 203.0.113.10 ส่วน 203.0.113.99 คือเครื่องร้าง"
-            },
-            {
-              "tier": 3,
-              "triggerAfterFails": 3,
-              "text": "เฉลย: พิมพ์ nslookup rank0tech.ac.th แล้ว dns 203.0.113.10 แล้ว curl http://rank0tech.ac.th"
+              "text": "หลัง Save แล้ว กด `โหลดซ้ำ` ที่มินิเบราว์เซอร์ หรือรัน `ping rank0tech.ac.th` เพื่อจับอาการ Timeout เข้า Crash Logbook"
             }
           ]
         },
         {
           "id": "reflect",
-          "label": "3. สรุปจากสิ่งที่ลอง",
+          "label": "2. สรุปจากสิ่งที่ลอง",
           "showHint": false,
           "hints": []
         },
         {
           "id": "quiz",
-          "label": "4. ทดสอบความเข้าใจ",
+          "label": "3. ทดสอบความเข้าใจ",
           "showHint": false,
           "hints": []
         }
@@ -1038,23 +868,15 @@
       "interactionType": "terminal",
       "interaction": {
         "prompt": "lab:~$",
-        "welcomeMessage": "ลองชี้ DNS ไป 203.0.113.99 เพื่อดูเว็บล่ม แล้วสืบและกู้กลับเป็น 203.0.113.10",
+        "welcomeMessage": "ตรวจค่า DNS ปัจจุบันด้วย nslookup หรือ ping แล้วแก้ Record @ ในแผง Cloudflare DNS ให้ชี้ผิดไป 203.0.113.99 เพื่อทำให้เว็บล่ม",
         "quickCommands": [
-          {
-            "label": "ชี้ DNS ผิด",
-            "command": "dns 203.0.113.99"
-          },
           {
             "label": "ตรวจ DNS",
             "command": "nslookup rank0tech.ac.th"
           },
           {
-            "label": "กู้ DNS",
-            "command": "dns 203.0.113.10"
-          },
-          {
-            "label": "ทดสอบ curl",
-            "command": "curl http://rank0tech.ac.th"
+            "label": "ตรวจ ICMP Ping",
+            "command": "ping rank0tech.ac.th"
           }
         ],
         "commands": [
@@ -1079,28 +901,28 @@
               "color": "sky",
               "label": "DNS Query"
             },
-            "completesObjectiveId": "obj-1-nslookup"
+            "completesObjectiveId": "obj-1-check"
           },
           {
-            "id": "cmd-curl-ok",
+            "id": "cmd-ping-mispoint",
             "matchPatterns": [
-              "curl http://rank0tech.ac.th",
               "ping rank0tech.ac.th"
             ],
             "outputLines": [
-              "HTTP/1.1 200 OK (via 203.0.113.10)"
+              "PING rank0tech.ac.th (203.0.113.99): 56 data bytes",
+              "Request timeout for icmp_seq 0"
             ],
-            "statusCode": 200,
+            "statusCode": 0,
             "animation": {
               "path": [
                 "client",
                 "proxy-1",
                 "client"
               ],
-              "color": "green",
-              "label": "200 OK"
+              "color": "red",
+              "label": "ICMP Timeout"
             },
-            "completesObjectiveId": "obj-1-fix"
+            "completesObjectiveId": "obj-1-crash"
           }
         ]
       },
@@ -1108,32 +930,17 @@
         {
           "tier": 1,
           "triggerAfterFails": 1,
-          "text": "ข้อมูลใน DNS ที่บอกว่าชื่อเว็บอยู่ IP ไหน เรียกว่า A-Record ในเกมนี้แก้ได้ด้วยคำสั่ง dns ตามด้วย IP"
+          "text": "เริ่มจากพิมพ์ `nslookup rank0tech.ac.th` หรือ `ping rank0tech.ac.th` ในเทอร์มินัลเพื่อเช็กค่าก่อนพัง"
         },
         {
           "tier": 2,
           "triggerAfterFails": 2,
-          "text": "หลังแก้ DNS แล้ว ดูกล่อง DNS บนแผนผัง จะเห็นว่าลูกศรวิ่งไปหาเครื่องร้างแทน"
+          "text": "ในกล่อง DNS management ด้านบน กดปุ่ม Edit ที่แถว `A | @` เปลี่ยน IPv4 address เป็น `203.0.113.99` แล้วกด Save"
         },
         {
           "tier": 3,
           "triggerAfterFails": 3,
-          "text": "เฉลย: พิมพ์ dns 203.0.113.99 กด Enter แล้วพิมพ์ curl http://rank0tech.ac.th กด Enter"
-        },
-        {
-          "tier": 1,
-          "triggerAfterFails": 1,
-          "text": "เริ่มจากสืบก่อน: ใช้ nslookup แบบที่ฝึกในด่าน 0 ดูว่าตอนนี้ DNS ตอบ IP อะไร"
-        },
-        {
-          "tier": 2,
-          "triggerAfterFails": 2,
-          "text": "เซิร์ฟเวอร์จริงของมหาลัยอยู่ที่ 203.0.113.10 ส่วน 203.0.113.99 คือเครื่องร้าง"
-        },
-        {
-          "tier": 3,
-          "triggerAfterFails": 3,
-          "text": "เฉลย: พิมพ์ nslookup rank0tech.ac.th แล้ว dns 203.0.113.10 แล้ว curl http://rank0tech.ac.th"
+          "text": "หลัง Save แล้ว กด `โหลดซ้ำ` ที่มินิเบราว์เซอร์ หรือรัน `ping rank0tech.ac.th` เพื่อจับอาการ Timeout เข้า Crash Logbook"
         }
       ],
       "quiz": {
@@ -1144,9 +951,9 @@
         "choices": [
           {
             "id": "q-1-1-c0",
-            "text": "เชื่อมต่อไปยังเครื่องผิด/เครื่องร้าง ทำให้หน้าเว็บเปิดไม่ขึ้นหรือ Timeout",
+            "text": "เชื่อมต่อไปยังเครื่องที่ไม่ทำงาน ทำให้หน้าเว็บเปิดไม่ขึ้นและ Timeout",
             "isCorrect": true,
-            "feedback": "เมื่อ DNS ตอบไอพีผิดตั้งแต่ด่านแรก เบราว์เซอร์จะส่งแพ็กเก็ตไปผิดเครื่อง ทำให้ติดต่อบริการจริงไม่ได้เลย"
+            "feedback": "เมื่อ DNS ตอบไอพีผิดตั้งแต่ด่านแรก เบราว์เซอร์จะส่งคำขอไปผิดเครื่อง ทำให้ติดต่อบริการจริงไม่ได้เลย"
           },
           {
             "id": "q-1-1-c1",
@@ -1162,7 +969,7 @@
           },
           {
             "id": "q-1-1-c3",
-            "text": "ส่งผลเฉพาะหน้า /library เท่านั้น หน้าแรกยังเข้าได้",
+            "text": "ส่งผลเฉพาะหน้า library.rank0tech.ac.th เท่านั้น หน้าแรกยังเข้าได้",
             "isCorrect": false,
             "feedback": "ลองสังเกตอาการ Error และสถาปัตยกรรมอีกครั้ง"
           }
@@ -1172,13 +979,13 @@
     {
       "id": "stage-2",
       "order": 2,
-      "slug": "proxy-placement",
+      "slug": "http-ports",
       "title": "ยิงผิดพอร์ต ชนกำแพง 404 และ 502",
-      "subtitle": "ทดลองดับบริการหลังบ้านและยิงพาธผิด เพื่อแยกรหัส 200, 404 และ 502 จากประสบการณ์จริง",
+      "subtitle": "ทดลองดับบริการหลังบ้านและเปิดพาธที่พัง เพื่อแยกรหัส 404 และ 502 ด้วยตาตัวเอง",
       "badge": "ด่าน 2 · HTTP & Ports",
       "estimatedMinutes": 4,
       "skippable": true,
-      "coreIdea": "สรุปรูปแบบรหัส HTTP และบทบาทของพอร์ตจากผลทดสอบที่คุณเพิ่งเห็น",
+      "coreIdea": "สรุปรูปแบบรหัส HTTP และความต่างระหว่าง Network (ICMP) กับ Port (HTTP)",
       "metaphor": [
         {
           "term": "ด่าน 2 · HTTP & Ports",
@@ -1189,17 +996,17 @@
       ],
       "vocabulary": [
         {
-          "term": "Forward Proxy vs Reverse Proxy",
-          "shortDef": "Forward Proxy อยู่ฝั่งผู้ใช้เพื่อกรองหรือซ่อนตัวตนขาออก ส่วน Reverse Proxy อยู่หน้าเซิร์ฟเวอร์เพื่อรับหน้าเสื่อและซ่อนโครงสร้างหลังบ้าน",
+          "term": "ping (ICMP)",
+          "shortDef": "คำสั่งทดสอบการเข้าถึงปลายทางในระดับเครือข่ายด้วย ICMP Echo Request/Reply เพื่อเช็กว่าไอพีเป้าหมายตอบกลับหรือไม่ (ไม่ได้ใช้อ่านรหัสสถานะ HTTP อย่าง 404 หรือ 502)",
           "example": "rank0tech.ac.th"
         },
         {
-          "term": "Nginx proxy_pass",
-          "shortDef": "คำสั่งใน Nginx สำหรับส่งต่อคำขอจากเส้นทาง URL (เช่น /library) ไปยังบริการหลังบ้านที่อยู่คนละพอร์ตหรือคนละเครื่อง",
+          "term": "nslookup / dig",
+          "shortDef": "คำสั่งถาม DNS โดยตรงว่าชื่อโดเมนนี้แปลงเป็นเลข IP อะไร ใส่เฉพาะชื่อโดเมนไม่ต้องมี http:// เช่น nslookup rank0tech.ac.th",
           "example": "203.0.113.10"
         }
       ],
-      "learningTakeaway": "ทดลองดับบริการหลังบ้านและยิงพาธผิด เพื่อแยกรหัส 200, 404 และ 502 จากประสบการณ์จริง",
+      "learningTakeaway": "ทดลองดับบริการหลังบ้านและเปิดพาธที่พัง เพื่อแยกรหัส 404 และ 502 ด้วยตาตัวเอง",
       "topology": {
         "visibleNodes": [
           "client",
@@ -1220,7 +1027,7 @@
             "id": "e2-main",
             "from": "proxy-1",
             "to": "main-web",
-            "label": "/ -> :3000",
+            "label": "main -> :3000",
             "protocol": "internal",
             "style": "solid"
           },
@@ -1228,14 +1035,14 @@
             "id": "e2-off",
             "from": "proxy-1",
             "to": "offline-node",
-            "label": "/old-service -> 502",
+            "label": "reg -> 502",
             "protocol": "internal",
             "style": "dashed"
           }
         ],
         "initialNodeStates": {
           "client": {
-            "label": "ผู้ใช้ (curl)",
+            "label": "ผู้ใช้ (Mini Browser)",
             "ip": "198.51.100.42",
             "roleLabel": "Client",
             "status": "online"
@@ -1270,84 +1077,56 @@
       },
       "objectives": [
         {
-          "id": "obj-2-crash",
-          "label": "ปิดบริการหลังบ้านหรือยิงคำขอใส่ /old-service เพื่อเก็บบันทึกเว็บล่ม",
-          "required": true,
-          "act": "sabotage"
-        },
-        {
-          "id": "obj-2-502",
-          "label": "สังเกตอาการ 502 Bad Gateway บน /old-service",
+          "id": "obj-2-old",
+          "label": "เปิด /old-service ในเว็บจำลองเพื่อจับอาการ 502 Bad Gateway",
           "required": true,
           "act": "sabotage"
         },
         {
           "id": "obj-2-404",
-          "label": "ทดสอบเส้นทางที่ไม่มีอยู่จริง (/secret-page) ให้ได้ 404 Not Found",
+          "label": "เปิด /secret-page ในเว็บจำลองเพื่อเทียบอาการ 404 Not Found",
           "required": true,
-          "act": "repair"
+          "act": "sabotage"
         },
         {
-          "id": "obj-2-200",
-          "label": "กู้บริการหลักและยิงทดสอบหน้าหลักให้ได้ 200 OK",
+          "id": "obj-2-crash",
+          "label": "กดปิด main-web (:3000) แล้วกดโหลดซ้ำหน้าหลักในเว็บจำลองให้ขึ้น 502",
           "required": true,
-          "act": "repair"
+          "act": "sabotage"
         }
       ],
       "subPages": [
         {
           "id": "sabotage",
-          "label": "1. ดับพอร์ต & ชน 502",
+          "label": "1. ชน 404 และดับพอร์ต 502",
           "showHint": true,
           "hints": [
             {
               "tier": 1,
               "triggerAfterFails": 1,
-              "text": "แนวคิด: ลองปิดบริการหลักหรือยิงคำขอไปยัง /old-service ที่ผูกไว้กับพอร์ตปิดตาย 9999"
+              "text": "กดปุ่มทางลัดพาธ `/old-service` (ดู 502 เฉพาะจุด) และ `/secret-page` (ดู 404) แล้วสังเกตมินิเบราว์เซอร์"
             },
             {
               "tier": 2,
               "triggerAfterFails": 2,
-              "text": "จุดสังเกต: ดูแถบ Port ในแผนผังและรหัสสถานะสีแดงบนมินิเบราว์เซอร์"
+              "text": "กดปุ่ม 'ปิด main-web (:3000) ชั่วคราว' แล้วลองกด `โหลดซ้ำ` ที่มินิเบราว์เซอร์ (และลองรัน `ping rank0tech.ac.th` ดูความต่าง)"
             },
             {
               "tier": 3,
               "triggerAfterFails": 3,
-              "text": "เฉลย: พิมพ์ `curl http://rank0tech.ac.th/old-service` หรือกดปิด Main Web แล้วพิมพ์ `curl http://rank0tech.ac.th`"
-            }
-          ]
-        },
-        {
-          "id": "repair",
-          "label": "2. แยก 200 กับ 404",
-          "showHint": true,
-          "hints": [
-            {
-              "tier": 1,
-              "triggerAfterFails": 1,
-              "text": "แนวคิด: เปิดพอร์ตหลักกลับมาให้ตอบ 200 OK แล้วลองเรียกพาธที่ไม่มีตัวตน (/secret-page) เพื่อเทียบกับ 502"
-            },
-            {
-              "tier": 2,
-              "triggerAfterFails": 2,
-              "text": "จุดสังเกต: ถ้า Main Web ถูกปิดไว้ ให้กดเปิดบริการก่อนยิงหน้าหลัก"
-            },
-            {
-              "tier": 3,
-              "triggerAfterFails": 3,
-              "text": "เฉลย: พิมพ์ `curl http://rank0tech.ac.th/secret-page` (404) และเปิด Main Web แล้วพิมพ์ `curl http://rank0tech.ac.th` (200)"
+              "text": "เฉลย: ทดสอบ `/old-service`, `/secret-page` แล้วปิด `main-web (:3000)` จากนั้นกดโหลดซ้ำที่หน้า `/` ในมินิเบราว์เซอร์"
             }
           ]
         },
         {
           "id": "reflect",
-          "label": "3. สรุปจากสิ่งที่ลอง",
+          "label": "2. สรุปจากสิ่งที่ลอง",
           "showHint": false,
           "hints": []
         },
         {
           "id": "quiz",
-          "label": "4. ทดสอบความเข้าใจ",
+          "label": "3. ทดสอบความเข้าใจ",
           "showHint": false,
           "hints": []
         }
@@ -1355,49 +1134,45 @@
       "interactionType": "terminal",
       "interaction": {
         "prompt": "lab:~$",
-        "welcomeMessage": "ทดสอบคำขอ 200, 404 และ 502 ผ่านเทอร์มินัลหรือมินิเบราว์เซอร์",
+        "welcomeMessage": "ทดสอบคำขอผ่านมินิเบราว์เซอร์ (reg.rank0tech.ac.th, /secret-page และปิดโหนด main-web) และใช้ ping/nslookup ตรวจปลายทาง",
         "quickCommands": [
           {
-            "label": "curl /old-service",
-            "command": "curl http://rank0tech.ac.th/old-service"
+            "label": "ตรวจ DNS",
+            "command": "nslookup rank0tech.ac.th"
           },
           {
-            "label": "curl /secret-page",
-            "command": "curl http://rank0tech.ac.th/secret-page"
-          },
-          {
-            "label": "curl /",
-            "command": "curl http://rank0tech.ac.th"
+            "label": "ตรวจ ICMP Ping",
+            "command": "ping rank0tech.ac.th"
           }
         ],
         "commands": [
           {
-            "id": "cmd-curl-200",
+            "id": "cmd-open-old",
             "matchPatterns": [
-              "curl http://rank0tech.ac.th"
+              "open https://reg.rank0tech.ac.th/"
             ],
             "outputLines": [
-              "< HTTP/1.1 200 OK"
+              "HTTP/1.1 502 Bad Gateway (upstream 10.0.1.99:9999 connection refused)"
             ],
-            "statusCode": 200,
+            "statusCode": 502,
             "animation": {
               "path": [
                 "client",
                 "proxy-1",
                 "client"
               ],
-              "color": "green",
-              "label": "200 OK"
+              "color": "red",
+              "label": "502 Bad Gateway"
             },
-            "completesObjectiveId": "obj-2-200"
+            "completesObjectiveId": "obj-2-old"
           },
           {
-            "id": "cmd-curl-404",
+            "id": "cmd-open-404",
             "matchPatterns": [
-              "curl http://rank0tech.ac.th/secret-page"
+              "open https://rank0tech.ac.th/secret-page"
             ],
             "outputLines": [
-              "< HTTP/1.1 404 Not Found"
+              "HTTP/1.1 404 Not Found"
             ],
             "statusCode": 404,
             "animation": {
@@ -1412,14 +1187,15 @@
             "completesObjectiveId": "obj-2-404"
           },
           {
-            "id": "cmd-curl-502",
+            "id": "cmd-ping-2",
             "matchPatterns": [
-              "curl http://rank0tech.ac.th/old-service"
+              "ping rank0tech.ac.th"
             ],
             "outputLines": [
-              "< HTTP/1.1 502 Bad Gateway"
+              "PING rank0tech.ac.th (203.0.113.10): 56 data bytes",
+              "64 bytes from 203.0.113.10: icmp_seq=1 ttl=56 time=12.1 ms (Proxy ตอบ ICMP ได้ แม้แอปหลังบ้านดับ)"
             ],
-            "statusCode": 502,
+            "statusCode": 0,
             "animation": {
               "path": [
                 "client",
@@ -1427,9 +1203,9 @@
                 "client"
               ],
               "color": "red",
-              "label": "502 Bad Gateway"
+              "label": "main-web Down -> 502"
             },
-            "completesObjectiveId": "obj-2-502"
+            "completesObjectiveId": "obj-2-crash"
           }
         ]
       },
@@ -1437,32 +1213,17 @@
         {
           "tier": 1,
           "triggerAfterFails": 1,
-          "text": "แนวคิด: ลองปิดบริการหลักหรือยิงคำขอไปยัง /old-service ที่ผูกไว้กับพอร์ตปิดตาย 9999"
+          "text": "กดปุ่มทางลัดพาธ `/old-service` (ดู 502 เฉพาะจุด) และ `/secret-page` (ดู 404) แล้วสังเกตมินิเบราว์เซอร์"
         },
         {
           "tier": 2,
           "triggerAfterFails": 2,
-          "text": "จุดสังเกต: ดูแถบ Port ในแผนผังและรหัสสถานะสีแดงบนมินิเบราว์เซอร์"
+          "text": "กดปุ่ม 'ปิด main-web (:3000) ชั่วคราว' แล้วลองกด `โหลดซ้ำ` ที่มินิเบราว์เซอร์ (และลองรัน `ping rank0tech.ac.th` ดูความต่าง)"
         },
         {
           "tier": 3,
           "triggerAfterFails": 3,
-          "text": "เฉลย: พิมพ์ `curl http://rank0tech.ac.th/old-service` หรือกดปิด Main Web แล้วพิมพ์ `curl http://rank0tech.ac.th`"
-        },
-        {
-          "tier": 1,
-          "triggerAfterFails": 1,
-          "text": "แนวคิด: เปิดพอร์ตหลักกลับมาให้ตอบ 200 OK แล้วลองเรียกพาธที่ไม่มีตัวตน (/secret-page) เพื่อเทียบกับ 502"
-        },
-        {
-          "tier": 2,
-          "triggerAfterFails": 2,
-          "text": "จุดสังเกต: ถ้า Main Web ถูกปิดไว้ ให้กดเปิดบริการก่อนยิงหน้าหลัก"
-        },
-        {
-          "tier": 3,
-          "triggerAfterFails": 3,
-          "text": "เฉลย: พิมพ์ `curl http://rank0tech.ac.th/secret-page` (404) และเปิด Main Web แล้วพิมพ์ `curl http://rank0tech.ac.th` (200)"
+          "text": "เฉลย: ทดสอบ `/old-service`, `/secret-page` แล้วปิด `main-web (:3000)` จากนั้นกดโหลดซ้ำที่หน้า `/` ในมินิเบราว์เซอร์"
         }
       ],
       "quiz": {
@@ -1501,9 +1262,9 @@
     {
       "id": "stage-3",
       "order": 3,
-      "slug": "nginx-routing",
+      "slug": "proxy-placement",
       "title": "เปิดหลังบ้านตรง โดนบอทยิงร่วงทันที",
-      "subtitle": "ทดลองยิงหลังบ้านที่เปิดโล่งก่อน แล้ววาง Forward กับ Reverse Proxy ให้ถูกฝั่งด้วยตัวเอง",
+      "subtitle": "ทดลองยิงตรงเข้าหลังบ้านที่เปิดโล่ง (DNS only / ไร้ Reverse Proxy) แล้วจำแนกบทบาท Proxy",
       "badge": "ด่าน 3 · Proxy Placement",
       "estimatedMinutes": 4,
       "skippable": false,
@@ -1518,17 +1279,17 @@
       ],
       "vocabulary": [
         {
-          "term": "X-Forwarded-For (XFF)",
-          "shortDef": "HTTP Header ที่ Reverse Proxy แนบไอพีจริงของผู้ใช้งานส่งต่อให้หลังบ้าน เพื่อไม่ให้ระบบป้องกันมองว่าทุกคำขอมาจากไอพีของ Proxy ตัวเดียว",
+          "term": "Forward Proxy vs Reverse Proxy",
+          "shortDef": "Forward Proxy อยู่ฝั่งผู้ใช้เพื่อกรองหรือส่งคำขอขาออก (ส่วน VPN ทำงานระดับ Network/Tunnel Layer แต่คั่นฝั่งผู้ใช้เหมือนกัน) ขณะที่ Reverse Proxy อยู่หน้าเซิร์ฟเวอร์เพื่อรับหน้าเสื่อและซ่อนโครงสร้างหลังบ้าน",
           "example": "rank0tech.ac.th"
         },
         {
-          "term": "Load Balancing (Round Robin)",
-          "shortDef": "การสลับแจกคำขอไปยังเซิร์ฟเวอร์หลังบ้านหลายเครื่องอย่างทั่วถึง เพื่อลดคอขวดและรองรับทราฟฟิกช่วงลงทะเบียนเรียน",
+          "term": "Nginx proxy_pass & Virtual Host (server_name)",
+          "shortDef": "คำสั่งใน Nginx สำหรับแยกส่งคำขอตามซับโดเมน (server_name เช่น library.rank0tech.ac.th และ reg.rank0tech.ac.th) ไปยังบริการหลังบ้านที่อยู่คนละพอร์ตหรือคนละเครื่อง",
           "example": "203.0.113.10"
         }
       ],
-      "learningTakeaway": "ทดลองยิงหลังบ้านที่เปิดโล่งก่อน แล้ววาง Forward กับ Reverse Proxy ให้ถูกฝั่งด้วยตัวเอง",
+      "learningTakeaway": "ทดลองยิงตรงเข้าหลังบ้านที่เปิดโล่ง (DNS only / ไร้ Reverse Proxy) แล้วจำแนกบทบาท Proxy",
       "topology": {
         "visibleNodes": [
           "client",
@@ -1595,44 +1356,33 @@
       },
       "objectives": [
         {
-          "id": "obj-3-client",
-          "label": "วาง Forward Proxy ในฝั่งผู้ใช้ (Client)",
+          "id": "obj-3-expose",
+          "label": "ยิงตรงเข้า IP หลังบ้าน (10.0.1.11:3000) ขณะยังไม่วาง Reverse Proxy จนเกิด 503",
           "required": true,
-          "act": "repair"
-        },
-        {
-          "id": "obj-3-server",
-          "label": "วาง Reverse Proxy กั้นหน้ากลุ่มเซิร์ฟเวอร์มหาลัย",
-          "required": true,
-          "act": "repair"
+          "act": "sabotage"
         },
         {
           "id": "obj-3-match",
           "label": "จำแนกสถานการณ์ใช้งาน Forward กับ Reverse Proxy ให้ครบ 4 ข้อ",
           "required": true,
-          "act": "repair"
+          "act": "learn"
         }
       ],
       "subPages": [
         {
-          "id": "placement",
-          "label": "1. ยิงหลังบ้าน & วาง Proxy",
+          "id": "sabotage",
+          "label": "1. ยิงหลังบ้านเปิดโล่ง",
           "showHint": true,
           "hints": [
             {
               "tier": 1,
               "triggerAfterFails": 1,
-              "text": "แนวคิด: ลองทดสอบยิงตรงเข้า IP หลังบ้านตอนยังไม่วาง Reverse Proxy เพื่อดูอันตราย จากนั้นค่อยวาง Proxy ให้ถูกฝั่ง"
+              "text": "ตอนนี้เซิร์ฟเวอร์หลังบ้าน 10.0.1.11:3000 ไม่มี Reverse Proxy คั่นกลาง (เหมือนโหมด DNS only ที่เปิด IP จริงออกสู่สาธารณะ)"
             },
             {
               "tier": 2,
               "triggerAfterFails": 2,
-              "text": "จุดสังเกต: ผู้ใช้งานคือฝั่ง Client (Forward Proxy) ส่วนเซิร์ฟเวอร์มหาลัยคือฝั่ง Server (Reverse Proxy)"
-            },
-            {
-              "tier": 3,
-              "triggerAfterFails": 3,
-              "text": "เฉลย: กดปุ่มยิงตรงเข้า 10.0.1.11:3000 เพื่อดูระบบล่ม จากนั้นเลือก Forward Proxy ในช่องฝั่งผู้ใช้ และ Reverse Proxy ในช่องฝั่งเซิร์ฟเวอร์"
+              "text": "กดปุ่ม 'ยิงตรงเข้า IP หลังบ้าน (10.0.1.11:3000)' เพื่อดูอาการ 503 Origin Flooded"
             }
           ]
         },
@@ -1644,12 +1394,12 @@
             {
               "tier": 1,
               "triggerAfterFails": 1,
-              "text": "แนวคิด: ถามตัวเองว่า Proxy นั้นตั้งขึ้นเพื่อ 'ปกป้อง/ซ่อนตัวคนใช้งาน' หรือ 'ปกป้อง/ช่วยรับหน้าแทนเซิร์ฟเวอร์'"
+              "text": "แนวคิด: ถามตัวเองว่ากลไกนั้นตั้งขึ้นเพื่อ 'ปกป้อง/ซ่อนตัวคนใช้งาน' หรือ 'ปกป้อง/รับหน้าแทนเซิร์ฟเวอร์'"
             },
             {
               "tier": 2,
               "triggerAfterFails": 2,
-              "text": "จุดสังเกต: VPN และ Proxy ของโรงเรียนช่วยดูแลคนใช้งานขาออก ส่วนหน้าเว็บมหาลัยและ CDN อยู่หน้าฝั่งเซิร์ฟเวอร์"
+              "text": "จุดสังเกต: เครื่องมือฝั่งผู้ใช้/หอพักดูแลคนใช้งานขาออก ส่วนหน้าเว็บมหาลัยและ CDN อยู่หน้าฝั่งเซิร์ฟเวอร์"
             },
             {
               "tier": 3,
@@ -1768,27 +1518,22 @@
         {
           "tier": 1,
           "triggerAfterFails": 1,
-          "text": "แนวคิด: ลองทดสอบยิงตรงเข้า IP หลังบ้านตอนยังไม่วาง Reverse Proxy เพื่อดูอันตราย จากนั้นค่อยวาง Proxy ให้ถูกฝั่ง"
+          "text": "ตอนนี้เซิร์ฟเวอร์หลังบ้าน 10.0.1.11:3000 ไม่มี Reverse Proxy คั่นกลาง (เหมือนโหมด DNS only ที่เปิด IP จริงออกสู่สาธารณะ)"
         },
         {
           "tier": 2,
           "triggerAfterFails": 2,
-          "text": "จุดสังเกต: ผู้ใช้งานคือฝั่ง Client (Forward Proxy) ส่วนเซิร์ฟเวอร์มหาลัยคือฝั่ง Server (Reverse Proxy)"
-        },
-        {
-          "tier": 3,
-          "triggerAfterFails": 3,
-          "text": "เฉลย: กดปุ่มยิงตรงเข้า 10.0.1.11:3000 เพื่อดูระบบล่ม จากนั้นเลือก Forward Proxy ในช่องฝั่งผู้ใช้ และ Reverse Proxy ในช่องฝั่งเซิร์ฟเวอร์"
+          "text": "กดปุ่ม 'ยิงตรงเข้า IP หลังบ้าน (10.0.1.11:3000)' เพื่อดูอาการ 503 Origin Flooded"
         },
         {
           "tier": 1,
           "triggerAfterFails": 1,
-          "text": "แนวคิด: ถามตัวเองว่า Proxy นั้นตั้งขึ้นเพื่อ 'ปกป้อง/ซ่อนตัวคนใช้งาน' หรือ 'ปกป้อง/ช่วยรับหน้าแทนเซิร์ฟเวอร์'"
+          "text": "แนวคิด: ถามตัวเองว่ากลไกนั้นตั้งขึ้นเพื่อ 'ปกป้อง/ซ่อนตัวคนใช้งาน' หรือ 'ปกป้อง/รับหน้าแทนเซิร์ฟเวอร์'"
         },
         {
           "tier": 2,
           "triggerAfterFails": 2,
-          "text": "จุดสังเกต: VPN และ Proxy ของโรงเรียนช่วยดูแลคนใช้งานขาออก ส่วนหน้าเว็บมหาลัยและ CDN อยู่หน้าฝั่งเซิร์ฟเวอร์"
+          "text": "จุดสังเกต: เครื่องมือฝั่งผู้ใช้/หอพักดูแลคนใช้งานขาออก ส่วนหน้าเว็บมหาลัยและ CDN อยู่หน้าฝั่งเซิร์ฟเวอร์"
         },
         {
           "tier": 3,
@@ -1832,13 +1577,13 @@
     {
       "id": "stage-4",
       "order": 4,
-      "slug": "load-balancing",
+      "slug": "nginx-routing",
       "title": "ชี้เส้นทางพัง 502 + แบน Proxy ตัวเอง 429",
-      "subtitle": "จับอาการ 502 บน /register และทดสอบกับดัก 429 Self-Ban ก่อนแก้ด้วย proxy_pass กับ X-Forwarded-For",
+      "subtitle": "ตั้งค่า Nginx proxy_pass พลาดให้ซับโดเมนพ่น 502 และทดสอบกับดัก 429 Self-Ban เมื่อลืม X-Forwarded-For",
       "badge": "ด่าน 4 · Nginx & XFF",
       "estimatedMinutes": 4,
       "skippable": false,
-      "coreIdea": "สรุปกลไก Routing และ Header X-Forwarded-For จากเหตุการณ์ 502 และ 429 ที่คุณทดสอบ",
+      "coreIdea": "สรุปกลไก Routing และ Header X-Forwarded-For จากเหตุการณ์ 502 และ 429 ที่คุณทำพัง",
       "metaphor": [
         {
           "term": "ด่าน 4 · Nginx & XFF",
@@ -1849,17 +1594,17 @@
       ],
       "vocabulary": [
         {
-          "term": "Health Check",
-          "shortDef": "กลไกตรวจชีพจรเซิร์ฟเวอร์หลังบ้านเป็นระยะ หากเครื่องใดล่มจะตัดออกจากวงหมุนทันทีเพื่อลด Error 502",
+          "term": "X-Forwarded-For (XFF)",
+          "shortDef": "HTTP Header ที่ Reverse Proxy แนบไอพีจริงของผู้ใช้งานส่งต่อให้หลังบ้าน เพื่อไม่ให้ระบบป้องกันมองว่าทุกคำขอมาจากไอพีของ Proxy ตัวเดียว",
           "example": "rank0tech.ac.th"
         },
         {
-          "term": "Caching & Rate Limiting",
-          "shortDef": "Caching เก็บคำตอบหน้ายอดนิยมไว้จ่ายซ้ำโดยไม่กวนหลังบ้าน ส่วน Rate Limiting จำกัดจำนวนคำขอต่อไอพีเพื่อกันบอทยิงถล่ม",
+          "term": "Load Balancing (Round Robin)",
+          "shortDef": "การสลับแจกคำขอไปยังเซิร์ฟเวอร์หลังบ้านหลายเครื่องอย่างทั่วถึง เพื่อลดคอขวดและรองรับทราฟฟิกช่วงลงทะเบียนเรียน",
           "example": "203.0.113.10"
         }
       ],
-      "learningTakeaway": "จับอาการ 502 บน /register และทดสอบกับดัก 429 Self-Ban ก่อนแก้ด้วย proxy_pass กับ X-Forwarded-For",
+      "learningTakeaway": "ตั้งค่า Nginx proxy_pass พลาดให้ซับโดเมนพ่น 502 และทดสอบกับดัก 429 Self-Ban เมื่อลืม X-Forwarded-For",
       "topology": {
         "visibleNodes": [
           "client",
@@ -1882,7 +1627,7 @@
             "id": "e4-p-main",
             "from": "proxy-1",
             "to": "main-web",
-            "label": "/",
+            "label": "@ (main)",
             "protocol": "internal",
             "style": "solid"
           },
@@ -1890,7 +1635,7 @@
             "id": "e4-p-lib",
             "from": "proxy-1",
             "to": "library-svc",
-            "label": "/library",
+            "label": "library.*",
             "protocol": "internal",
             "style": "solid"
           },
@@ -1898,7 +1643,7 @@
             "id": "e4-p-reg",
             "from": "proxy-1",
             "to": "register-svc",
-            "label": "/register",
+            "label": "reg.*",
             "protocol": "internal",
             "style": "solid"
           },
@@ -1919,31 +1664,31 @@
             "status": "online"
           },
           "proxy-1": {
-            "label": "Nginx Reverse Proxy",
+            "label": "Nginx Virtual Host",
             "ip": "203.0.113.10",
             "port": "443",
-            "roleLabel": "Router + XFF",
+            "roleLabel": "server_name + XFF",
             "status": "online"
           },
           "main-web": {
             "label": "main-web",
             "ip": "10.0.1.11",
             "port": "3000",
-            "roleLabel": "บริการ /",
+            "roleLabel": "rank0tech.ac.th",
             "status": "online"
           },
           "library-svc": {
             "label": "library-svc",
             "ip": "10.0.1.12",
             "port": "4000",
-            "roleLabel": "บริการ /library",
+            "roleLabel": "library.rank0tech.ac.th",
             "status": "online"
           },
           "register-svc": {
             "label": "register-svc",
             "ip": "10.0.1.13",
             "port": "5000",
-            "roleLabel": "บริการ /register",
+            "roleLabel": "reg.rank0tech.ac.th",
             "status": "online"
           },
           "offline-node": {
@@ -1964,65 +1709,54 @@
       "objectives": [
         {
           "id": "obj-4-crash",
-          "label": "ทดสอบเส้นทางที่ชี้ผิดจนหน้า /register พ่น 502 Bad Gateway",
+          "label": "แก้ proxy_pass ในบล็อก reg.rank0tech.ac.th ให้ชี้ไป offline-node:9999 แล้ว Reload จนได้ 502 Bad Gateway",
           "required": true,
           "act": "sabotage"
         },
         {
-          "id": "obj-4-config",
-          "label": "แก้ /library -> library-svc:4000 และ /register -> register-svc:5000 จนได้ 200 OK",
+          "id": "obj-4-xff-crash",
+          "label": "เปิด Rate Limit ขณะที่ X-Forwarded-For ยังไม่ตั้งค่า เพื่อให้ระบบติด 429 Proxy Self-Ban",
           "required": true,
-          "act": "repair"
-        },
-        {
-          "id": "obj-4-xff",
-          "label": "ทดลองเปิด Rate Limit จน Proxy โดนแบน 429 แล้วเปิด X-Forwarded-For เพื่อปลดแบน",
-          "required": true,
-          "act": "repair"
+          "act": "sabotage"
         }
       ],
       "subPages": [
         {
           "id": "nginx",
-          "label": "1. แก้ Nginx (502 -> 200)",
+          "label": "1. ทำซับโดเมนพัง 502",
           "showHint": true,
           "hints": [
             {
               "tier": 1,
               "triggerAfterFails": 1,
-              "text": "แนวคิด: กด Reload & ทดสอบดูอาการ 502 จากค่าเริ่มต้นก่อน แล้วแก้ไขบรรทัด proxy_pass ในบล็อก /library และ /register ให้ตรงพอร์ต"
+              "text": "ตอนนี้ทั้ง 3 server_name ชี้ถูกบริการอยู่แล้ว (200 OK) ให้ลองแก้เฉพาะบล็อก `server_name reg.rank0tech.ac.th;`"
             },
             {
               "tier": 2,
               "triggerAfterFails": 2,
-              "text": "จุดสังเกต: ตรวจไฟล์ Config ให้แน่ใจว่ามี ; ปิดท้ายบรรทัด โดย /library คือ :4000 และ /register คือ :5000"
+              "text": "แก้บรรทัด proxy_pass ในบล็อกนั้นเป็น `proxy_pass http://offline-node:9999;` (อย่าลืมเครื่องหมาย ;) แล้วกด Reload Nginx"
             },
             {
               "tier": 3,
               "triggerAfterFails": 3,
-              "text": "เฉลย: กด 'Reload Nginx & ทดสอบ Routing' หนึ่งครั้งเพื่อดู 502 จากนั้นแก้บรรทัด /register เป็น `proxy_pass http://register-svc:5000;` แล้วกด Reload อีกครั้ง"
+              "text": "เมื่อแก้จริงในโลกทำงานพลาดแบบนี้ หน้า reg.rank0tech.ac.th จะพ่น 502 ทันที ส่วนหน้าหลัก rank0tech.ac.th ยังเข้าได้"
             }
           ]
         },
         {
           "id": "xff",
-          "label": "2. กับดัก XFF (429)",
+          "label": "2. กับดัก 429 Self-Ban",
           "showHint": true,
           "hints": [
             {
               "tier": 1,
               "triggerAfterFails": 1,
-              "text": "แนวคิด: ลองเปิดใช้งาน Rate Limit ขณะที่ X-Forwarded-For ยังปิดอยู่ เพื่อสังเกตว่าเกิดอะไรขึ้นเมื่อ Proxy ไม่ส่ง IP จริงต่อ"
+              "text": "สังเกตในกรอบ location / ด้านล่าง ยังไม่มีคำสั่ง `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`"
             },
             {
               "tier": 2,
               "triggerAfterFails": 2,
-              "text": "จุดสังเกต: เมื่อบอทและผู้ใช้ทั่วไปถูกมองเป็น 10.0.1.2 ตัวเดียวกัน โควตาจะเต็มและขึ้น 429 สำหรับทุกคน"
-            },
-            {
-              "tier": 3,
-              "triggerAfterFails": 3,
-              "text": "เฉลย: กด 'เปิด Rate Limit + ยิงทดสอบ' เพื่อสังเกต 429 Proxy Self-Ban จากนั้นพิมพ์ `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` แล้วกด Reload Nginx"
+              "text": "กดปุ่ม 'เปิด Rate Limit + ยิงทดสอบ' เพื่อดูว่าพอหลังบ้านเห็นทุกคำขอเป็น IP ของ Proxy (10.0.1.2) จะเกิด 429 อย่างไร (วิธีประกอบคำสั่งแก้จะได้ลองในคดี INC-03)"
             }
           ]
         },
@@ -2053,28 +1787,52 @@
           },
           {
             "lineNumber": 3,
-            "text": "  location /         { proxy_pass http://main-web:3000; }"
+            "text": "  location / { proxy_pass http://main-web:3000; }"
           },
           {
             "lineNumber": 4,
-            "text": "  location /library  { proxy_pass http://{{slot}}; }",
-            "slotId": "slot-library"
+            "text": "}"
           },
           {
             "lineNumber": 5,
-            "text": "  location /register { proxy_pass http://{{slot}}; }",
-            "slotId": "slot-register"
+            "text": "server {"
           },
           {
             "lineNumber": 6,
+            "text": "  server_name library.rank0tech.ac.th;"
+          },
+          {
+            "lineNumber": 7,
+            "text": "  location / { proxy_pass http://{{slot}}; }",
+            "slotId": "slot-library"
+          },
+          {
+            "lineNumber": 8,
+            "text": "}"
+          },
+          {
+            "lineNumber": 9,
+            "text": "server {"
+          },
+          {
+            "lineNumber": 10,
+            "text": "  server_name reg.rank0tech.ac.th;"
+          },
+          {
+            "lineNumber": 11,
+            "text": "  location / { proxy_pass http://{{slot}}; }",
+            "slotId": "slot-register"
+          },
+          {
+            "lineNumber": 12,
             "text": "}"
           }
         ],
         "slots": [
           {
             "id": "slot-library",
-            "path": "/library",
-            "label": "ปลายทางสำหรับ /library",
+            "path": "library.rank0tech.ac.th",
+            "label": "ปลายทางสำหรับ library.rank0tech.ac.th",
             "defaultValue": "library-svc:4000",
             "expectedValue": "library-svc:4000",
             "options": [
@@ -2102,9 +1860,9 @@
           },
           {
             "id": "slot-register",
-            "path": "/register",
-            "label": "ปลายทางสำหรับ /register",
-            "defaultValue": "offline-node:9999",
+            "path": "reg.rank0tech.ac.th",
+            "label": "ปลายทางสำหรับ reg.rank0tech.ac.th",
+            "defaultValue": "register-svc:5000",
             "expectedValue": "register-svc:5000",
             "options": [
               {
@@ -2132,59 +1890,59 @@
         ],
         "reloadTestRoutes": [
           {
-            "path": "/",
+            "path": "rank0tech.ac.th",
             "expectedTarget": "main-web:3000",
             "okResponse": {
               "statusCode": 200,
-              "message": "/ -> 200 OK"
+              "message": "rank0tech.ac.th -> 200 OK"
             },
             "wrongServiceResponse": {
               "statusCode": 200,
-              "message": "/ -> ผิดบริการ",
+              "message": "rank0tech.ac.th -> ผิดบริการ",
               "hintText": "ควรชี้ไป main-web:3000"
             },
             "badGatewayTarget": "offline-node:9999",
             "badGatewayResponse": {
               "statusCode": 502,
-              "message": "/ -> 502 Bad Gateway",
+              "message": "rank0tech.ac.th -> 502 Bad Gateway",
               "hintText": "offline-node ปิดอยู่"
             }
           },
           {
-            "path": "/library",
+            "path": "library.rank0tech.ac.th",
             "expectedTarget": "library-svc:4000",
             "okResponse": {
               "statusCode": 200,
-              "message": "/library -> 200 OK"
+              "message": "library.rank0tech.ac.th -> 200 OK"
             },
             "wrongServiceResponse": {
               "statusCode": 200,
-              "message": "/library -> ผิดบริการ",
-              "hintText": "ตรวจ location /library"
+              "message": "library.rank0tech.ac.th -> ผิดบริการ",
+              "hintText": "ตรวจ server_name library.rank0tech.ac.th"
             },
             "badGatewayTarget": "offline-node:9999",
             "badGatewayResponse": {
               "statusCode": 502,
-              "message": "/library -> 502 Bad Gateway",
+              "message": "library.rank0tech.ac.th -> 502 Bad Gateway",
               "hintText": "offline-node ปิดอยู่"
             }
           },
           {
-            "path": "/register",
+            "path": "reg.rank0tech.ac.th",
             "expectedTarget": "register-svc:5000",
             "okResponse": {
               "statusCode": 200,
-              "message": "/register -> 200 OK"
+              "message": "reg.rank0tech.ac.th -> 200 OK"
             },
             "wrongServiceResponse": {
               "statusCode": 200,
-              "message": "/register -> ผิดบริการ",
-              "hintText": "ตรวจ location /register"
+              "message": "reg.rank0tech.ac.th -> ผิดบริการ",
+              "hintText": "ตรวจ server_name reg.rank0tech.ac.th"
             },
             "badGatewayTarget": "offline-node:9999",
             "badGatewayResponse": {
               "statusCode": 502,
-              "message": "/register -> 502 Bad Gateway",
+              "message": "reg.rank0tech.ac.th -> 502 Bad Gateway",
               "hintText": "offline-node ปิดอยู่"
             }
           }
@@ -2207,61 +1965,56 @@
         {
           "tier": 1,
           "triggerAfterFails": 1,
-          "text": "แนวคิด: กด Reload & ทดสอบดูอาการ 502 จากค่าเริ่มต้นก่อน แล้วแก้ไขบรรทัด proxy_pass ในบล็อก /library และ /register ให้ตรงพอร์ต"
+          "text": "ตอนนี้ทั้ง 3 server_name ชี้ถูกบริการอยู่แล้ว (200 OK) ให้ลองแก้เฉพาะบล็อก `server_name reg.rank0tech.ac.th;`"
         },
         {
           "tier": 2,
           "triggerAfterFails": 2,
-          "text": "จุดสังเกต: ตรวจไฟล์ Config ให้แน่ใจว่ามี ; ปิดท้ายบรรทัด โดย /library คือ :4000 และ /register คือ :5000"
+          "text": "แก้บรรทัด proxy_pass ในบล็อกนั้นเป็น `proxy_pass http://offline-node:9999;` (อย่าลืมเครื่องหมาย ;) แล้วกด Reload Nginx"
         },
         {
           "tier": 3,
           "triggerAfterFails": 3,
-          "text": "เฉลย: กด 'Reload Nginx & ทดสอบ Routing' หนึ่งครั้งเพื่อดู 502 จากนั้นแก้บรรทัด /register เป็น `proxy_pass http://register-svc:5000;` แล้วกด Reload อีกครั้ง"
+          "text": "เมื่อแก้จริงในโลกทำงานพลาดแบบนี้ หน้า reg.rank0tech.ac.th จะพ่น 502 ทันที ส่วนหน้าหลัก rank0tech.ac.th ยังเข้าได้"
         },
         {
           "tier": 1,
           "triggerAfterFails": 1,
-          "text": "แนวคิด: ลองเปิดใช้งาน Rate Limit ขณะที่ X-Forwarded-For ยังปิดอยู่ เพื่อสังเกตว่าเกิดอะไรขึ้นเมื่อ Proxy ไม่ส่ง IP จริงต่อ"
+          "text": "สังเกตในกรอบ location / ด้านล่าง ยังไม่มีคำสั่ง `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`"
         },
         {
           "tier": 2,
           "triggerAfterFails": 2,
-          "text": "จุดสังเกต: เมื่อบอทและผู้ใช้ทั่วไปถูกมองเป็น 10.0.1.2 ตัวเดียวกัน โควตาจะเต็มและขึ้น 429 สำหรับทุกคน"
-        },
-        {
-          "tier": 3,
-          "triggerAfterFails": 3,
-          "text": "เฉลย: กด 'เปิด Rate Limit + ยิงทดสอบ' เพื่อสังเกต 429 Proxy Self-Ban จากนั้นพิมพ์ `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` แล้วกด Reload Nginx"
+          "text": "กดปุ่ม 'เปิด Rate Limit + ยิงทดสอบ' เพื่อดูว่าพอหลังบ้านเห็นทุกคำขอเป็น IP ของ Proxy (10.0.1.2) จะเกิด 429 อย่างไร (วิธีประกอบคำสั่งแก้จะได้ลองในคดี INC-03)"
         }
       ],
       "quiz": {
         "id": "q-4-1",
-        "question": "คำสั่งใดใน Nginx ที่ส่งต่อไอพีจริงของผู้ใช้ผ่าน Reverse Proxy ไปยังแอปหลังบ้าน",
+        "question": "ในด่านที่ 4 เมื่อเปิด Rate Limit ทั้งที่ Nginx ยังขาด Header X-Forwarded-For เหตุใดผู้ใช้ปกติทุกคนจึงโดน 429 พร้อมกันทั้งเว็บ",
         "singleAttempt": true,
         "shuffleChoices": true,
         "choices": [
           {
             "id": "q-4-1-c0",
-            "text": "proxy_pass offline-node:9999;",
-            "isCorrect": false,
-            "feedback": "ลองสังเกตอาการ Error และสถาปัตยกรรมอีกครั้ง"
+            "text": "เพราะหลังบ้านมองเห็นทุกคำขอมาจากไอพีของ Reverse Proxy (10.0.1.2) ตัวเดียว พอคำขอรวมเกินโควตาจึงแบน Proxy ทั้งระบบ",
+            "isCorrect": true,
+            "feedback": "เมื่อ Reverse Proxy ไม่ส่งต่อ Header X-Forwarded-For หลังบ้านจะเห็นทุกคำขอเป็นไอพีภายในของ Proxy (10.0.1.2) ตัวเดียว ทำให้สั่งแบนผู้ใช้ทุกคนพร้อมกัน (วิธีใส่คำสั่งแก้จะได้ลงมือในเคส INC-03)"
           },
           {
             "id": "q-4-1-c1",
-            "text": "listen 443 udp;",
+            "text": "เพราะ DNS เปลี่ยน A-Record ของ rank0tech.ac.th ไปชี้ 203.0.113.99 อัตโนมัติ",
             "isCorrect": false,
             "feedback": "ลองสังเกตอาการ Error และสถาปัตยกรรมอีกครั้ง"
           },
           {
             "id": "q-4-1-c2",
-            "text": "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
-            "isCorrect": true,
-            "feedback": "Header X-Forwarded-For จะต่อท้ายไอพีต้นทางของไคลเอนต์เพื่อให้หลังบ้านแยกแยะผู้ใช้แต่ละคนออกจากไอพีของ Proxy ได้"
+            "text": "เพราะเปิด Rate Limit แล้วไฟล์หน้าเว็บของ main-web:3000 ถูกลบทิ้ง",
+            "isCorrect": false,
+            "feedback": "ลองสังเกตอาการ Error และสถาปัตยกรรมอีกครั้ง"
           },
           {
             "id": "q-4-1-c3",
-            "text": "return 404;",
+            "text": "เพราะเบราว์เซอร์ของผู้ใช้สลับไปเชื่อมต่อผ่าน Forward Proxy พร้อมกัน",
             "isCorrect": false,
             "feedback": "ลองสังเกตอาการ Error และสถาปัตยกรรมอีกครั้ง"
           }
@@ -2271,13 +2024,13 @@
     {
       "id": "stage-5",
       "order": 5,
-      "slug": "boss-chaos",
+      "slug": "load-balancing",
       "title": "6 req/s ล่มเครื่องเดียว + บอทยิงถล่ม 12 req/s",
-      "subtitle": "ดูคอขวด 503 และบอทยิงถล่มบนแผนผังสด ก่อนตั้ง Round Robin, Health Check และ Edge Shield",
+      "subtitle": "ยิงโหลด 6 req/s ชนคอขวดเครื่องเดียว ปิดโหนดตอนไร้ Health Check และปล่อยบอทถล่มจนคลัสเตอร์ล่มเป็นลูกโซ่",
       "badge": "ด่าน 5 · LB, Health Check & Defense",
       "estimatedMinutes": 4,
       "skippable": false,
-      "coreIdea": "สรุปกลไก 3 ชั้นในการรับโหลดสูงและป้องกันบอทจากซิมูเลชันที่คุณคุมเอง",
+      "coreIdea": "สรุปกลไกป้องกันคอขวดและบอทที่ต้องใช้ในโลกจริง (จะได้กู้จริงในเคส INC-04 และ INC-05)",
       "metaphor": [
         {
           "term": "ด่าน 5 · LB, Health Check & Defense",
@@ -2288,17 +2041,17 @@
       ],
       "vocabulary": [
         {
-          "term": "SSL Termination",
-          "shortDef": "การให้ Reverse Proxy ถอดรหัส HTTPS/TLS ที่หน้าด่าน แล้วส่งต่อภายในเป็น HTTP เพื่อประหยัด CPU ของเซิร์ฟเวอร์หลังบ้าน",
+          "term": "Health Check",
+          "shortDef": "กลไกตรวจชีพจรเซิร์ฟเวอร์หลังบ้านเป็นระยะ หากเครื่องใดล่มจะตัดออกจากวงหมุนทันทีเพื่อลด Error 502",
           "example": "rank0tech.ac.th"
         },
         {
-          "term": "SPOF & Failover (Keepalived VIP)",
-          "shortDef": "Single Point of Failure คือจุดเดียวที่ถ้าดับแล้วระบบล่มทั้งเว็บ แก้ด้วยโหนดสำรองที่ใช้ Virtual IP (VIP) สลับมารับช่วงต่ออัตโนมัติ",
+          "term": "Caching & Rate Limiting",
+          "shortDef": "Caching เก็บคำตอบหน้ายอดนิยมไว้จ่ายซ้ำโดยไม่กวนหลังบ้าน ส่วน Rate Limiting จำกัดจำนวนคำขอต่อไอพีเพื่อกันบอทยิงถล่ม",
           "example": "203.0.113.10"
         }
       ],
-      "learningTakeaway": "ดูคอขวด 503 และบอทยิงถล่มบนแผนผังสด ก่อนตั้ง Round Robin, Health Check และ Edge Shield",
+      "learningTakeaway": "ยิงโหลด 6 req/s ชนคอขวดเครื่องเดียว ปิดโหนดตอนไร้ Health Check และปล่อยบอทถล่มจนคลัสเตอร์ล่มเป็นลูกโซ่",
       "topology": {
         "visibleNodes": [
           "client",
@@ -2354,21 +2107,21 @@
             "ip": "10.0.1.21",
             "port": "8080",
             "status": "online",
-            "loadPct": 100
+            "loadPct": 50
           },
           "web-2": {
             "label": "web-2",
             "ip": "10.0.1.22",
             "port": "8080",
             "status": "online",
-            "loadPct": 0
+            "loadPct": 50
           },
           "web-3": {
             "label": "web-3",
             "ip": "10.0.1.23",
             "port": "8080",
             "status": "online",
-            "loadPct": 0
+            "loadPct": 50
           }
         },
         "showServiceStatusBar": true,
@@ -2381,100 +2134,68 @@
       },
       "objectives": [
         {
-          "id": "obj-5-lb",
-          "label": "เปลี่ยนจาก Single Server เป็น Round Robin และประคองโหลดปกติครบ 8 วินาที",
+          "id": "obj-5-overload",
+          "label": "สลับโหมดจาก Round Robin เป็น Single Backend เพื่อจำลองคอขวด web-1 ล้น 503",
           "required": true,
-          "act": "repair"
+          "act": "sabotage"
         },
         {
-          "id": "obj-5-hc",
-          "label": "ปิด web-2 (คลิกบนแผนผังหรือปุ่ม) โดยเปิด Health Check ครบ 6 วินาที",
+          "id": "obj-5-hc-crash",
+          "label": "ขณะปิด Health Check ให้ปิด web-2 (คลิกบน SVG หรือปุ่ม) เพื่อดู Error 502 สลับเข้าได้",
           "required": true,
-          "act": "repair"
+          "act": "sabotage"
         },
         {
-          "id": "obj-5-defense",
-          "label": "รับมือ Bot Flood (12 req/s) ด้วย Caching + Rate Limiting และตรวจ SSL Termination",
+          "id": "obj-5-bot-crash",
+          "label": "กดปล่อย Bot Flood (+12 req/s) ตอนปิด Cache และ Rate Limit จนคลัสเตอร์ล่ม 503",
           "required": true,
-          "act": "repair"
+          "act": "sabotage"
         }
       ],
       "subPages": [
         {
-          "id": "lb",
-          "label": "1. 5A: แก้คอขวด 503 (8s)",
+          "id": "overload",
+          "label": "1. ทำคอขวด 503",
           "showHint": true,
           "hints": [
             {
               "tier": 1,
               "triggerAfterFails": 1,
-              "text": "แนวคิด: สังเกต web-1 ที่กำลังรับ 6 req/s เกินขีดจำกัด (4 req/s) จนเกิด 503 จากนั้นแบ่งงานออกไปให้ครบทั้ง 3 เครื่อง"
+              "text": "ตอนนี้ระบบกำลังกระจายโหลด 6 req/s ออก 3 เครื่อง (เครื่องละ 2/4 req/s สีเขียว)"
             },
             {
               "tier": 2,
               "triggerAfterFails": 2,
-              "text": "จุดสังเกต: แถบโหลดของ web-1 แดงเกิน 100% ส่วน web-2 และ web-3 อยู่ที่ 0%"
-            },
-            {
-              "tier": 3,
-              "triggerAfterFails": 3,
-              "text": "เฉลย: สลับโหมดเป็น `Round Robin` แล้วรอระบบประคองโหลดสีเขียวครบ 8 วินาที"
+              "text": "กดปุ่ม 'Single Backend (1 เครื่อง : คอขวด 503)' เพื่อรวมโหลดทั้งหมดไปที่ web-1 จนเกินเพดาน 4 req/s"
             }
           ]
         },
         {
-          "id": "hc",
-          "label": "2. 5B: web-2 ดับ & HC (6s)",
+          "id": "cascade",
+          "label": "2. ดับโหนด & บอทถล่ม",
           "showHint": true,
           "hints": [
             {
               "tier": 1,
               "triggerAfterFails": 1,
-              "text": "แนวคิด: ลองจำลองเหตุ web-2 ล่มเพื่อดูว่าจะเกิด 502 เมื่อไม่ตรวจชีพจร จากนั้นเปิด Health Check ให้ระบบโยกงานไป web-1 และ web-3"
+              "text": "1) กด 'ปิด web-2' (หรือคลิกที่กล่อง web-2 บน SVG) เพื่อดูอาการ 502 เพราะไม่มี Health Check ตัดออก"
             },
             {
               "tier": 2,
               "triggerAfterFails": 2,
-              "text": "จุดสังเกต: คุณสามารถคลิกที่กล่อง `web-2` บนแผนผัง SVG หรือกดปุ่มจำลองพังได้โดยตรง"
-            },
-            {
-              "tier": 3,
-              "triggerAfterFails": 3,
-              "text": "เฉลย: เปิดสวิตช์ `Health Check` และกดให้ `web-2` ล่ม แล้วปล่อยให้ web-1/web-3 รับช่วงต่อครบ 6 วินาที"
-            }
-          ]
-        },
-        {
-          "id": "defense",
-          "label": "3. 5C: บอทถล่ม 12 req/s",
-          "showHint": true,
-          "hints": [
-            {
-              "tier": 1,
-              "triggerAfterFails": 1,
-              "text": "แนวคิด: เริ่มโจมตีด้วย Bot Flood เพื่อเห็นผลกระทบต่อทั้ง 3 โหนด จากนั้นเปิดเกราะ Cache + Rate Limit และตรวจสอบการถอดรหัส SSL ที่ Proxy"
-            },
-            {
-              "tier": 2,
-              "triggerAfterFails": 2,
-              "text": "จุดสังเกต: ต้องเปิดทั้ง Bot Flood Simulation เพื่อให้เห็นอาการ จากนั้นเปิด Caching และ Rate Limiting พร้อมกดยืนยัน SSL Termination"
-            },
-            {
-              "tier": 3,
-              "triggerAfterFails": 3,
-              "text": "เฉลย: กด 'ปล่อย Bot Flood (12 req/s)' -> เปิด `Caching` + `Rate Limiting` -> กดยืนยัน `ตรวจ SSL Termination` แล้วรอป้องกันสำเร็จ"
+              "text": "2) กด 'ปล่อย Bot Flood (+12 req/s)' เพื่ออัดทราฟฟิกรวม 18 req/s ทะลุเพดาน 12 req/s ของทั้ง 3 เครื่องจนเกิด 503"
             }
           ]
         },
         {
           "id": "reflect",
-          "label": "4. สรุปจากสิ่งที่ลอง",
+          "label": "3. สรุปจากสิ่งที่ลอง",
           "showHint": false,
           "hints": []
         },
         {
           "id": "quiz",
-          "label": "5. ทดสอบความเข้าใจ",
+          "label": "4. ทดสอบความเข้าใจ",
           "showHint": false,
           "hints": []
         }
@@ -2482,8 +2203,8 @@
       "interactionType": "traffic-sim",
       "interaction": {
         "loadBalancing": {
-          "title": "5A: Load Balancing (8 วินาที)",
-          "description": "แก้คอขวด 6 req/s บน web-1 (จุ 4 req/s) ด้วย Round Robin ครบ 8 วินาที",
+          "title": "5A: Load Balancing Collapse (Crash)",
+          "description": "สลับมาใช้ Single Backend เข้า web-1 เพียงเครื่องเดียวหรือเร่งทราฟฟิกเกินความจุ 4 req/s/เครื่อง จนคลัสเตอร์ล่มเป็น 503",
           "nodes": [
             "web-1",
             "web-2",
@@ -2508,25 +2229,25 @@
               "description": "กระจายโหลดครบ 3 เครื่อง"
             }
           ],
-          "defaultMode": "single",
+          "defaultMode": "round_robin",
           "winCondition": {
             "maxDroppedPct": 0,
-            "holdSeconds": 8
+            "holdSeconds": 0
           },
-          "objectiveId": "obj-5-lb"
+          "objectiveId": "obj-5-overload"
         },
         "healthCheck": {
-          "title": "5B: Health Check (6 วินาที)",
-          "description": "คลิกปิด web-2 แล้วเปิด Health Check เพื่อประคองระบบครบ 6 วินาที",
+          "title": "5B: Blind Failover 502 (Crash)",
+          "description": "ปิด Health Check แล้วดับ web-2 (1 ใน 3 เครื่อง) เพื่อสังเกตคำขอบางส่วนหลุดเข้าเครื่องที่ปิดจนเกิด 502",
           "failedNodeId": "web-2",
           "incomingRps": 6,
           "probeIntervalSec": 2,
           "maxFails": 2,
           "winCondition": {
             "maxDroppedPct": 0,
-            "holdSeconds": 6
+            "holdSeconds": 0
           },
-          "objectiveId": "obj-5-hc"
+          "objectiveId": "obj-5-hc-crash"
         },
         "botFloodDefense": {
           "botRps": 12,
@@ -2535,7 +2256,7 @@
             "Rate Limiting",
             "SSL Termination"
           ],
-          "objectiveId": "obj-5-defense"
+          "objectiveId": "obj-5-bot-crash"
         },
         "knowledgeCards": [
           {
@@ -2568,47 +2289,22 @@
         {
           "tier": 1,
           "triggerAfterFails": 1,
-          "text": "แนวคิด: สังเกต web-1 ที่กำลังรับ 6 req/s เกินขีดจำกัด (4 req/s) จนเกิด 503 จากนั้นแบ่งงานออกไปให้ครบทั้ง 3 เครื่อง"
+          "text": "ตอนนี้ระบบกำลังกระจายโหลด 6 req/s ออก 3 เครื่อง (เครื่องละ 2/4 req/s สีเขียว)"
         },
         {
           "tier": 2,
           "triggerAfterFails": 2,
-          "text": "จุดสังเกต: แถบโหลดของ web-1 แดงเกิน 100% ส่วน web-2 และ web-3 อยู่ที่ 0%"
-        },
-        {
-          "tier": 3,
-          "triggerAfterFails": 3,
-          "text": "เฉลย: สลับโหมดเป็น `Round Robin` แล้วรอระบบประคองโหลดสีเขียวครบ 8 วินาที"
+          "text": "กดปุ่ม 'Single Backend (1 เครื่อง : คอขวด 503)' เพื่อรวมโหลดทั้งหมดไปที่ web-1 จนเกินเพดาน 4 req/s"
         },
         {
           "tier": 1,
           "triggerAfterFails": 1,
-          "text": "แนวคิด: ลองจำลองเหตุ web-2 ล่มเพื่อดูว่าจะเกิด 502 เมื่อไม่ตรวจชีพจร จากนั้นเปิด Health Check ให้ระบบโยกงานไป web-1 และ web-3"
+          "text": "1) กด 'ปิด web-2' (หรือคลิกที่กล่อง web-2 บน SVG) เพื่อดูอาการ 502 เพราะไม่มี Health Check ตัดออก"
         },
         {
           "tier": 2,
           "triggerAfterFails": 2,
-          "text": "จุดสังเกต: คุณสามารถคลิกที่กล่อง `web-2` บนแผนผัง SVG หรือกดปุ่มจำลองพังได้โดยตรง"
-        },
-        {
-          "tier": 3,
-          "triggerAfterFails": 3,
-          "text": "เฉลย: เปิดสวิตช์ `Health Check` และกดให้ `web-2` ล่ม แล้วปล่อยให้ web-1/web-3 รับช่วงต่อครบ 6 วินาที"
-        },
-        {
-          "tier": 1,
-          "triggerAfterFails": 1,
-          "text": "แนวคิด: เริ่มโจมตีด้วย Bot Flood เพื่อเห็นผลกระทบต่อทั้ง 3 โหนด จากนั้นเปิดเกราะ Cache + Rate Limit และตรวจสอบการถอดรหัส SSL ที่ Proxy"
-        },
-        {
-          "tier": 2,
-          "triggerAfterFails": 2,
-          "text": "จุดสังเกต: ต้องเปิดทั้ง Bot Flood Simulation เพื่อให้เห็นอาการ จากนั้นเปิด Caching และ Rate Limiting พร้อมกดยืนยัน SSL Termination"
-        },
-        {
-          "tier": 3,
-          "triggerAfterFails": 3,
-          "text": "เฉลย: กด 'ปล่อย Bot Flood (12 req/s)' -> เปิด `Caching` + `Rate Limiting` -> กดยืนยัน `ตรวจ SSL Termination` แล้วรอป้องกันสำเร็จ"
+          "text": "2) กด 'ปล่อย Bot Flood (+12 req/s)' เพื่ออัดทราฟฟิกรวม 18 req/s ทะลุเพดาน 12 req/s ของทั้ง 3 เครื่องจนเกิด 503"
         }
       ],
       "quiz": {
@@ -2627,7 +2323,7 @@
             "id": "q-5-1-c1",
             "text": "Proxy จะยังโยน 1 ใน 3 ของคำขอไปที่ web-2 ที่ดับอยู่ ทำให้ผู้ใช้บางส่วนเจอ Error 502",
             "isCorrect": true,
-            "feedback": "ถ้าไม่มี Health Check ตัว Load Balancer จะไม่รู้ว่า web-2 ตายไปแล้ว จึงยังวนส่งคำขอ 1 ใน 3 ไปที่เครื่องนั้น"
+            "feedback": "ถ้าไม่มี Health Check ตัว Load Balancer จะไม่รู้ว่า web-2 หยุดทำงาน จึงยังวนส่งคำขอ 1 ใน 3 ไปที่เครื่องนั้น"
           },
           {
             "id": "q-5-1-c2",
@@ -2647,34 +2343,34 @@
     {
       "id": "stage-6",
       "order": 6,
-      "slug": "stage-6",
-      "title": "จุดเดียวดับ ล่ม 100% กับทางแก้ด้วย VIP Failover",
-      "subtitle": "ทดสอบปิดโหนดบนแผนผังเพื่อค้นหาจุด SPOF ด้วยตัวเอง แล้ววาง Proxy-2 VIP พร้อมซ้อมดับจริง",
+      "slug": "boss-chaos",
+      "title": "จุดเดียวดับ ล่ม 100% (Single Point of Failure)",
+      "subtitle": "ทดลองปิดโหนดบนแผนผังเพื่อเทียบระหว่างปิด web หลังบ้านกับปิด Proxy-1 แล้วสรุป Post-Mortem",
       "badge": "ด่าน 6 · SPOF & Failover",
       "estimatedMinutes": 4,
       "skippable": false,
-      "coreIdea": "สรุปแนวคิดความทนทานระดับระบบจากเหตุ SPOF และการสลับ Virtual IP ที่คุณพิสูจน์แล้ว",
+      "coreIdea": "สรุปแนวคิดความทนทานระดับระบบและสิ่งที่จะไปทำต่อในโหมดเคสปริศนา (INC-05)",
       "metaphor": [
         {
           "term": "ด่าน 6 · SPOF & Failover",
-          "metaphorLabel": "จุดเดียวดับ ล่ม 100% กับทางแก้ด้วย VIP Failover",
-          "explanation": "ต่อให้ข้างในมีห้องทำงานอยู่ 3 ห้อง แต่ถ้าประตูทางเข้าหลักมีแค่บานเดียว พอประตูนั้นปิดตายทุกคนก็เข้าไม่ได้อยู่ดี จึงต้องมีประตูสำรองพร้อม Virtual IP คอยสลับรับช่วงต่อ",
+          "metaphorLabel": "จุดเดียวดับ ล่ม 100% (Single Point of Failure)",
+          "explanation": "ต่อให้ข้างในมีห้องทำงานอยู่ 3 ห้อง แต่ถ้าประตูทางเข้าหลักมีแค่บานเดียว พอประตูนั้นปิดตายทุกคนก็เข้าไม่ได้อยู่ดี ส่วนวิธีแก้ด้วยประตูสำรอง Keepalived VIP จะได้ลงมือจริงใน INC-05",
           "icon": "shield"
         }
       ],
       "vocabulary": [
         {
-          "term": "CDN & Edge Server",
-          "shortDef": "เครือข่ายเซิร์ฟเวอร์กระจายตามภูมิภาคที่ทำหน้าที่เป็น Reverse Proxy คอยแคชไฟล์นิ่งไว้ใกล้ผู้ใช้ ลดความหน่วง (RTT) และลดแบนด์วิดท์ของ Origin",
+          "term": "SSL/TLS Termination (TLS 1.3)",
+          "shortDef": "การให้ Reverse Proxy ถอดรหัส HTTPS (มาตรฐานปัจจุบันคือ TLS 1.3 ส่วน SSL 2.0/3.0 และ TLS 1.0/1.1 ถูกเลิกใช้แล้ว) ที่หน้าด่าน แล้วส่งต่อภายในเพื่อลดภาระ CPU ของเซิร์ฟเวอร์หลังบ้าน",
           "example": "rank0tech.ac.th"
         },
         {
-          "term": "GSLB (Global Server Load Balancing)",
-          "shortDef": "การกระจายโหลดระดับโลก โดยส่งคำขอของผู้ใช้ไปยังศูนย์ข้อมูลหรือเซิร์ฟเวอร์ที่อยู่ใกล้ทางภูมิศาสตร์มากที่สุด",
+          "term": "SPOF & Failover (Keepalived VIP)",
+          "shortDef": "Single Point of Failure คือจุดเดียวที่ถ้าดับแล้วระบบล่มทั้งเว็บ แก้ด้วยโหนดสำรองที่ใช้ Virtual IP (VIP) สลับมารับช่วงต่ออัตโนมัติ",
           "example": "203.0.113.10"
         }
       ],
-      "learningTakeaway": "ทดสอบปิดโหนดบนแผนผังเพื่อค้นหาจุด SPOF ด้วยตัวเอง แล้ววาง Proxy-2 VIP พร้อมซ้อมดับจริง",
+      "learningTakeaway": "ทดลองปิดโหนดบนแผนผังเพื่อเทียบระหว่างปิด web หลังบ้านกับปิด Proxy-1 แล้วสรุป Post-Mortem",
       "topology": {
         "visibleNodes": [
           "client",
@@ -2783,28 +2479,22 @@
       },
       "objectives": [
         {
-          "id": "obj-6-baseline",
-          "label": "ยิงเช็กระบบตอนปกติผ่าน Proxy-1 (203.0.113.10) ก่อนลงมือทดสอบ",
+          "id": "obj-6-web",
+          "label": "คลิกปิด web-1, web-2 หรือ web-3 อย่างน้อย 1 เครื่อง แล้วสังเกตว่าเว็บยังตอบ 200 OK อยู่",
           "required": true,
           "act": "sabotage"
         },
         {
-          "id": "obj-6-chaos",
-          "label": "คลิกปิดโหนดบนแผนผังเพื่อค้นพบจุด Single Point of Failure ที่ล่ม 100%",
+          "id": "obj-6-spof",
+          "label": "คลิกปิด Proxy-1 เพื่อพิสูจน์จุด Single Point of Failure ทำให้ล่ม 0% Uptime",
           "required": true,
           "act": "sabotage"
-        },
-        {
-          "id": "obj-6-failover",
-          "label": "เปิด Proxy-2 + Keepalived VIP แล้วทดสอบปิด Proxy-1 อีกครั้งจนเข้าเว็บได้ 100%",
-          "required": true,
-          "act": "repair"
         },
         {
           "id": "obj-6-postmortem",
           "label": "เรียงลำดับเหตุการณ์ Post-Mortem 4 ขั้นตอนให้ถูกต้อง",
           "required": true,
-          "act": "repair"
+          "act": "learn"
         }
       ],
       "subPages": [
@@ -2816,73 +2506,41 @@
             {
               "tier": 1,
               "triggerAfterFails": 1,
-              "text": "แนวคิด: ลองยิงทดสอบ Baseline ก่อน จากนั้นลองคลิกปิดโหนดบนแผนผัง SVG เพื่อเทียบระหว่างปิด backend กับปิดประตูหน้า"
+              "text": "เริ่มจากคลิกปิดกล่อง `web-2` (หรือปุ่มด้านล่าง) จะเห็นว่าเว็บยังขึ้น 200 OK เพราะอีก 2 เครื่องยังรับงานแทนได้"
             },
             {
               "tier": 2,
               "triggerAfterFails": 2,
-              "text": "จุดสังเกต: การปิด web-1/2/3 แค่บางตัวจะแค่ลดกำลังหรือมีเครื่องอื่นรับแทน แต่มีโหนดหนึ่งที่ดับแล้วล่ม 0% Uptime ทันที"
-            },
-            {
-              "tier": 3,
-              "triggerAfterFails": 3,
-              "text": "เฉลย: พิมพ์ `curl http://rank0tech.ac.th` เพื่อเช็ก Baseline จากนั้นคลิกปิดโหนด `Proxy-1` บนแผนผังเพื่อพบ SPOF Blackout 100%"
-            }
-          ]
-        },
-        {
-          "id": "failover",
-          "label": "2. เปิด VIP & ซ้อมดับ",
-          "showHint": true,
-          "hints": [
-            {
-              "tier": 1,
-              "triggerAfterFails": 1,
-              "text": "แนวคิด: เปิดโหนดสำรอง Proxy-2 คู่กับ Keepalived VIP แล้วต้องซ้อมดับ Proxy-1 จริงเพื่อยืนยันว่า VIP ย้ายได้"
-            },
-            {
-              "tier": 2,
-              "triggerAfterFails": 2,
-              "text": "จุดสังเกต: ปุ่ม 'ทดสอบปิด Proxy-1 อีกครั้ง' คือหลักฐานยืนยันว่าระบบ Failover ทำงานจริง แล้วเช็กผลผ่านเทอร์มินัล"
-            },
-            {
-              "tier": 3,
-              "triggerAfterFails": 3,
-              "text": "เฉลย: กด `เปิด Proxy-2 + Keepalived VIP` -> กด `ทดสอบปิด Proxy-1 อีกครั้ง` -> พิมพ์ `curl http://rank0tech.ac.th` ในเทอร์มินัลเพื่อยืนยันผล 200 via Proxy-2"
+              "text": "จากนั้นคลิกปิดกล่อง `Proxy-1` บนแผนผัง SVG เพื่อสังเกต SPOF Blackout 0% Uptime ทั้งที่ web-1..3 ยังเปิดครบ"
             }
           ]
         },
         {
           "id": "postmortem",
-          "label": "3. Post-Mortem 4 ขั้น",
+          "label": "2. Post-Mortem 4 ขั้น",
           "showHint": true,
           "hints": [
             {
               "tier": 1,
               "triggerAfterFails": 1,
-              "text": "แนวคิด: เรียงตามลำดับเหตุการณ์จริงทางวิศวกรรม: ตรวจพบ -> ค้นหาสาเหตุ -> ลงมือแก้ไข/บรรเทา -> ป้องกันระยะยาว"
+              "text": "เรียงตามลำดับเหตุการณ์จริงทางวิศวกรรม: ตรวจพบ -> ค้นหาสาเหตุ -> แนวทางแก้ไข -> ป้องกันระยะยาว"
             },
             {
               "tier": 2,
               "triggerAfterFails": 2,
-              "text": "จุดสังเกต: ขั้นแรกต้องเริ่มจากรายงานการตรวจพบอาการล่มก่อน และปิดท้ายด้วยการทำระบบสำรองถาวร"
-            },
-            {
-              "tier": 3,
-              "triggerAfterFails": 3,
               "text": "เฉลย: 1) ตรวจพบเว็บล่ม 0% เมื่อ Proxy-1 ดับ -> 2) วิเคราะห์พบ SPOF ตรงชั้น Proxy -> 3) เปิด Failover Proxy-2 และย้าย VIP -> 4) ทดสอบซ้อมดับเป็นประจำและวางมอนิเตอร์"
             }
           ]
         },
         {
           "id": "reflect",
-          "label": "4. สรุปจากสิ่งที่ลอง",
+          "label": "3. สรุปจากสิ่งที่ลอง",
           "showHint": false,
           "hints": []
         },
         {
           "id": "quiz",
-          "label": "5. ทดสอบปิดด่าน",
+          "label": "4. ทดสอบปิดด่าน",
           "showHint": false,
           "hints": []
         }
@@ -2893,22 +2551,22 @@
           {
             "id": "baseline",
             "title": "1. ทดสอบ Baseline",
-            "instruction": "รัน curl ตรวจสถานะปกติ"
+            "instruction": "รีเฟรชหน้าเว็บหรือสั่ง ping เพื่อยืนยันว่าระบบยังเข้าถึงได้ก่อนทำลายจุดศูนย์กลาง"
           },
           {
             "id": "chaos_triggered",
-            "title": "2. คลิกหา SPOF",
-            "instruction": "คลิกปิดโหนดบนแผนผังเพื่อค้นพบ SPOF Blackout 100%"
+            "title": "2. คลิกปิด Proxy-1 หา SPOF",
+            "instruction": "คลิกปิดโหนดบนแผนผังเพื่อทำให้เกิด SPOF Blackout 100%"
           },
           {
             "id": "proxy2_ready",
-            "title": "3. เปิด Proxy-2 + VIP",
-            "instruction": "เปิด Keepalived VIP และ Proxy-2"
+            "title": "3. เปรียบเทียบ Proxy-2 (อ้างอิง)",
+            "instruction": "ดูโครงสร้าง Keepalived VIP และ Proxy-2 เพื่อเทียบความต่างของจุดอ่อน"
           },
           {
             "id": "failover_verified",
-            "title": "4. ทดสอบปิด Proxy-1 อีกครั้ง",
-            "instruction": "ซ้อมดับและยิง curl ยืนยัน Proxy-2 รับช่วงต่อ"
+            "title": "4. ทดสอบสลับทราฟฟิก (อ้างอิง)",
+            "instruction": "ซ้อมดับ Proxy-1 เมื่อเปิด VIP เพื่อเทียบผลลัพธ์"
           },
           {
             "id": "postmortem",
@@ -2923,16 +2581,16 @@
           "keepBackendsHealthy": true,
           "serviceStatusNames": [
             {
-              "path": "/",
-              "label": "หน้าหลัก (/)"
+              "path": "rank0tech.ac.th",
+              "label": "หน้าหลัก (rank0tech.ac.th)"
             },
             {
-              "path": "/library",
-              "label": "หอสมุด (/library)"
+              "path": "library.rank0tech.ac.th",
+              "label": "หอสมุด (library.rank0tech.ac.th)"
             },
             {
-              "path": "/register",
-              "label": "ลงทะเบียน (/register)"
+              "path": "reg.rank0tech.ac.th",
+              "label": "ลงทะเบียน (reg.rank0tech.ac.th)"
             }
           ]
         },
@@ -2941,7 +2599,7 @@
             "id": "add-proxy-2",
             "stepOrder": 1,
             "buttonLabel": "เตรียมเครื่อง Proxy-2 (10.0.1.3)",
-            "description": "เตรียมเครื่องสำรองในสถานะ Standby",
+            "description": "เตรียมเครื่องสำรองในสถานะ Standby สำหรับโหมดเทียบเคียง",
             "updatesState": {
               "proxy2Provisioned": true,
               "proxy2Online": true
@@ -2959,26 +2617,27 @@
         ],
         "terminal": {
           "prompt": "lab:~$",
-          "welcomeMessage": "พิมพ์ curl http://rank0tech.ac.th เพื่อตรวจสถานะ",
+          "welcomeMessage": "พิมพ์ ping rank0tech.ac.th เพื่อตรวจสถานะการตอบสนอง ICMP ของปลายทาง",
           "quickCommands": [
             {
-              "label": "curl http://rank0tech.ac.th",
-              "command": "curl http://rank0tech.ac.th"
+              "label": "ping rank0tech.ac.th",
+              "command": "ping rank0tech.ac.th"
             }
           ],
           "commands": [
             {
-              "id": "boss-curl-ok",
+              "id": "boss-ping-ok",
               "matchPatterns": [
-                "curl http://rank0tech.ac.th"
+                "ping rank0tech.ac.th"
               ],
               "whenState": {
                 "proxy1Online": true
               },
               "outputLines": [
-                "HTTP/1.1 200 OK (Proxy-1)"
+                "PING rank0tech.ac.th (203.0.113.10): 56 data bytes",
+                "64 bytes from 203.0.113.10: icmp_seq=1 ttl=56 time=10.8 ms (Proxy-1 Online)"
               ],
-              "statusCode": 200,
+              "statusCode": 0,
               "animation": {
                 "path": [
                   "client",
@@ -2987,21 +2646,46 @@
                 ],
                 "color": "green"
               },
-              "completesObjectiveId": "obj-6-baseline"
+              "completesObjectiveId": "obj-6-web"
             },
             {
-              "id": "boss-curl-failover",
+              "id": "boss-ping-down",
               "matchPatterns": [
-                "curl http://rank0tech.ac.th"
+                "ping rank0tech.ac.th"
+              ],
+              "whenState": {
+                "proxy1Online": false,
+                "failoverEnabled": false
+              },
+              "outputLines": [
+                "PING rank0tech.ac.th (203.0.113.10): 56 data bytes",
+                "Request timeout for icmp_seq 0 (SPOF Blackout)"
+              ],
+              "statusCode": 0,
+              "animation": {
+                "path": [
+                  "client",
+                  "vip",
+                  "proxy-1"
+                ],
+                "color": "red"
+              },
+              "completesObjectiveId": "obj-6-spof"
+            },
+            {
+              "id": "boss-ping-failover",
+              "matchPatterns": [
+                "ping rank0tech.ac.th"
               ],
               "whenState": {
                 "proxy1Online": false,
                 "failoverEnabled": true
               },
               "outputLines": [
-                "HTTP/1.1 200 OK (Proxy-2 VIP Failover)"
+                "PING rank0tech.ac.th (203.0.113.10): 56 data bytes",
+                "64 bytes from 203.0.113.10: icmp_seq=1 ttl=56 time=14.2 ms (Proxy-2 VIP Failover)"
               ],
-              "statusCode": 200,
+              "statusCode": 0,
               "animation": {
                 "path": [
                   "client",
@@ -3009,8 +2693,7 @@
                   "proxy-2"
                 ],
                 "color": "green"
-              },
-              "completesObjectiveId": "obj-6-failover"
+              }
             }
           ]
         },
@@ -3061,46 +2744,21 @@
         {
           "tier": 1,
           "triggerAfterFails": 1,
-          "text": "แนวคิด: ลองยิงทดสอบ Baseline ก่อน จากนั้นลองคลิกปิดโหนดบนแผนผัง SVG เพื่อเทียบระหว่างปิด backend กับปิดประตูหน้า"
+          "text": "เริ่มจากคลิกปิดกล่อง `web-2` (หรือปุ่มด้านล่าง) จะเห็นว่าเว็บยังขึ้น 200 OK เพราะอีก 2 เครื่องยังรับงานแทนได้"
         },
         {
           "tier": 2,
           "triggerAfterFails": 2,
-          "text": "จุดสังเกต: การปิด web-1/2/3 แค่บางตัวจะแค่ลดกำลังหรือมีเครื่องอื่นรับแทน แต่มีโหนดหนึ่งที่ดับแล้วล่ม 0% Uptime ทันที"
-        },
-        {
-          "tier": 3,
-          "triggerAfterFails": 3,
-          "text": "เฉลย: พิมพ์ `curl http://rank0tech.ac.th` เพื่อเช็ก Baseline จากนั้นคลิกปิดโหนด `Proxy-1` บนแผนผังเพื่อพบ SPOF Blackout 100%"
+          "text": "จากนั้นคลิกปิดกล่อง `Proxy-1` บนแผนผัง SVG เพื่อสังเกต SPOF Blackout 0% Uptime ทั้งที่ web-1..3 ยังเปิดครบ"
         },
         {
           "tier": 1,
           "triggerAfterFails": 1,
-          "text": "แนวคิด: เปิดโหนดสำรอง Proxy-2 คู่กับ Keepalived VIP แล้วต้องซ้อมดับ Proxy-1 จริงเพื่อยืนยันว่า VIP ย้ายได้"
+          "text": "เรียงตามลำดับเหตุการณ์จริงทางวิศวกรรม: ตรวจพบ -> ค้นหาสาเหตุ -> แนวทางแก้ไข -> ป้องกันระยะยาว"
         },
         {
           "tier": 2,
           "triggerAfterFails": 2,
-          "text": "จุดสังเกต: ปุ่ม 'ทดสอบปิด Proxy-1 อีกครั้ง' คือหลักฐานยืนยันว่าระบบ Failover ทำงานจริง แล้วเช็กผลผ่านเทอร์มินัล"
-        },
-        {
-          "tier": 3,
-          "triggerAfterFails": 3,
-          "text": "เฉลย: กด `เปิด Proxy-2 + Keepalived VIP` -> กด `ทดสอบปิด Proxy-1 อีกครั้ง` -> พิมพ์ `curl http://rank0tech.ac.th` ในเทอร์มินัลเพื่อยืนยันผล 200 via Proxy-2"
-        },
-        {
-          "tier": 1,
-          "triggerAfterFails": 1,
-          "text": "แนวคิด: เรียงตามลำดับเหตุการณ์จริงทางวิศวกรรม: ตรวจพบ -> ค้นหาสาเหตุ -> ลงมือแก้ไข/บรรเทา -> ป้องกันระยะยาว"
-        },
-        {
-          "tier": 2,
-          "triggerAfterFails": 2,
-          "text": "จุดสังเกต: ขั้นแรกต้องเริ่มจากรายงานการตรวจพบอาการล่มก่อน และปิดท้ายด้วยการทำระบบสำรองถาวร"
-        },
-        {
-          "tier": 3,
-          "triggerAfterFails": 3,
           "text": "เฉลย: 1) ตรวจพบเว็บล่ม 0% เมื่อ Proxy-1 ดับ -> 2) วิเคราะห์พบ SPOF ตรงชั้น Proxy -> 3) เปิด Failover Proxy-2 และย้าย VIP -> 4) ทดสอบซ้อมดับเป็นประจำและวางมอนิเตอร์"
         }
       ],

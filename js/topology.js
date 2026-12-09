@@ -153,10 +153,46 @@
     return map;
   }
 
+  function expandBidirectionalEdges(edges) {
+    var out = [];
+    (edges || []).forEach(function (edge) {
+      if (!edge) return;
+      if (edge.bidirectional === true) {
+        out.push({
+          from: edge.from,
+          to: edge.to,
+          label: edge.label,
+          status: edge.status,
+          dashed: edge.dashed,
+          stepNum: edge.stepNum,
+          labelDy: edge.labelDy,
+          noArrow: edge.noArrow
+        });
+        out.push({
+          from: edge.to,
+          to: edge.from,
+          label: edge.reverseLabel || "",
+          status: edge.reverseStatus || edge.status,
+          dashed: typeof edge.reverseDashed === "boolean" ? edge.reverseDashed : edge.dashed,
+          stepNum: edge.reverseStepNum,
+          labelDy: edge.reverseLabelDy,
+          noArrow: edge.noArrow
+        });
+      } else {
+        out.push(edge);
+      }
+    });
+    return out;
+  }
+
+  function canonicalPairKey(aId, bId) {
+    return aId < bId ? aId + "<->" + bId : bId + "<->" + aId;
+  }
+
   function groupEdgesByPair(edges) {
     var groups = {};
     edges.forEach(function (edge, idx) {
-      var key = edge.from + "->" + edge.to;
+      var key = canonicalPairKey(edge.from, edge.to);
       if (!groups[key]) groups[key] = [];
       groups[key].push({ edge: edge, index: idx });
     });
@@ -166,10 +202,10 @@
   function labelOffsetFor(slotIdx, totalInGroup, explicitDy) {
     if (typeof explicitDy === "number") return explicitDy;
     if (totalInGroup <= 1) return 0;
-    if (totalInGroup === 2) return slotIdx === 0 ? -13 : 16;
-    if (slotIdx === 0) return -15;
-    if (slotIdx === 1) return 16;
-    return -32 - (slotIdx - 2) * 16;
+    if (totalInGroup === 2) return slotIdx === 0 ? -16 : 18;
+    if (slotIdx === 0) return -18;
+    if (slotIdx === 1) return 19;
+    return -34 - (slotIdx - 2) * 16;
   }
 
   function boxBoundaryPoint(node, tx, ty) {
@@ -182,6 +218,22 @@
     var sy = Math.abs(dy) > 0.001 ? node.halfH / Math.abs(dy) : Infinity;
     var t = Math.min(sx, sy);
     return { x: node.x + dx * t, y: node.y + dy * t };
+  }
+
+  function rayBoxExit(node, ox, oy, dirX, dirY) {
+    var maxT = Infinity;
+    if (Math.abs(dirX) > 1e-6) {
+      var boundX = dirX > 0 ? node.x + node.halfW : node.x - node.halfW;
+      var tx = (boundX - ox) / dirX;
+      if (tx >= 0 && tx < maxT) maxT = tx;
+    }
+    if (Math.abs(dirY) > 1e-6) {
+      var boundY = dirY > 0 ? node.y + node.halfH : node.y - node.halfH;
+      var ty = (boundY - oy) / dirY;
+      if (ty >= 0 && ty < maxT) maxT = ty;
+    }
+    if (!isFinite(maxT)) return { x: ox, y: oy };
+    return { x: ox + dirX * maxT, y: oy + dirY * maxT };
   }
 
   function rectsOverlap(a, b, pad) {
@@ -200,8 +252,8 @@
 
   function edgeLineOffsetFor(slotIdx, totalInGroup) {
     if (totalInGroup <= 1) return 0;
-    if (totalInGroup === 2) return slotIdx === 0 ? -3.5 : 3.5;
-    return (slotIdx - (totalInGroup - 1) / 2) * 4.5;
+    if (totalInGroup === 2) return slotIdx === 0 ? -6.5 : 6.5;
+    return (slotIdx - (totalInGroup - 1) / 2) * 8;
   }
 
   function strokeForStatus(status) {
@@ -216,6 +268,13 @@
     if (status === "accent") return "#141414";
     if (status === "ok") return "#147a56";
     return "#bfb8aa";
+  }
+
+  function edgeColorForStatusKey(status) {
+    if (status === "error" || status === "warn" || status === "dns" || status === "accent" || status === "ok") {
+      return status;
+    }
+    return "idle";
   }
 
   function render(svgEl, model, options) {
@@ -242,12 +301,33 @@
       return copy;
     });
     var nodeMap = buildNodeMap(nodes);
-    var edges = model.edges || [];
+    var edges = expandBidirectionalEdges(model.edges || []);
     var edgeGroups = groupEdgesByPair(edges);
+    var prefix = model.idPrefix || "topo";
 
-    // 0. ClipPath definitions to guarantee zero horizontal text overflow
+    // 0. ClipPath & Marker Arrowhead definitions
     var defs = el("defs");
-    var clipPrefix = "clip-" + (model.idPrefix || "topo") + "-";
+    ["ok", "accent", "dns", "warn", "error", "idle"].forEach(function (stKey) {
+      var marker = el("marker", {
+        id: "arrow-" + prefix + "-" + stKey,
+        viewBox: "0 0 9 7",
+        markerWidth: 9,
+        markerHeight: 7,
+        refX: 7.5,
+        refY: 3.5,
+        orient: "auto",
+        markerUnits: "userSpaceOnUse"
+      });
+      marker.appendChild(
+        el("path", {
+          d: "M 0 0.6 L 8.2 3.5 L 0 6.4 z",
+          fill: edgeColorForStatus(stKey)
+        })
+      );
+      defs.appendChild(marker);
+    });
+
+    var clipPrefix = "clip-" + prefix + "-";
     Object.keys(nodeMap).forEach(function (id) {
       var n = nodeMap[id];
       var clip = el("clipPath", { id: clipPrefix + id });
@@ -257,7 +337,7 @@
           y: n.y - n.halfH + 1,
           width: Math.max(20, n.w - 2),
           height: Math.max(20, n.h - 2),
-          rx: 7
+          rx: 2
         })
       );
       defs.appendChild(clip);
@@ -274,7 +354,7 @@
           y: zb.y,
           width: zb.w,
           height: zb.h,
-          rx: 10,
+          rx: 4,
           fill: zb.protected ? "rgba(20, 122, 86, 0.08)" : "rgba(214, 40, 40, 0.08)",
           stroke: zb.protected ? "#147a56" : "#d62828",
           "stroke-width": 2,
@@ -300,7 +380,7 @@
       svgEl.appendChild(zoneGroup);
     }
 
-    // Layer 2: Edge paths
+    // Layer 2: Edge paths with trimmed boundaries & directional arrowheads
     var edgeLayer = el("g", { id: "edge-layer" });
     var edgeMeta = [];
     Object.keys(edgeGroups).forEach(function (pairKey) {
@@ -311,32 +391,60 @@
         var b = nodeMap[edge.to];
         if (!a || !b) return;
 
-        var dx = b.x - a.x;
-        var dy = b.y - a.y;
-        var len = Math.hypot(dx, dy) || 1;
+        var cMin = a.id < b.id ? a : b;
+        var cMax = a.id < b.id ? b : a;
+        var cdx = cMax.x - cMin.x;
+        var cdy = cMax.y - cMin.y;
+        var clen = Math.hypot(cdx, cdy) || 1;
+        var unx = -cdy / clen;
+        var uny = cdx / clen;
         var lineOff = edgeLineOffsetFor(slotIdx, items.length);
-        var nx = (-dy / len) * lineOff;
-        var ny = (dx / len) * lineOff;
+        var nx = unx * lineOff;
+        var ny = uny * lineOff;
 
-        var x1 = a.x + nx;
-        var y1 = a.y + ny;
-        var x2 = b.x + nx;
-        var y2 = b.y + ny;
+        var sOx = clamp(a.x + nx, a.x - a.halfW + 6, a.x + a.halfW - 6);
+        var sOy = clamp(a.y + ny, a.y - a.halfH + 6, a.y + a.halfH - 6);
+        var eOx = clamp(b.x + nx, b.x - b.halfW + 6, b.x + b.halfW - 6);
+        var eOy = clamp(b.y + ny, b.y - b.halfH + 6, b.y + b.halfH - 6);
 
-        var line = el("line", {
+        var segDx = eOx - sOx;
+        var segDy = eOy - sOy;
+        var segLen = Math.hypot(segDx, segDy) || 1;
+        var dirX = segDx / segLen;
+        var dirY = segDy / segLen;
+
+        var pStart = rayBoxExit(a, sOx, sOy, dirX, dirY);
+        var pEnd = rayBoxExit(b, eOx, eOy, -dirX, -dirY);
+        var visLen = Math.hypot(pEnd.x - pStart.x, pEnd.y - pStart.y);
+        var retract = edge.noArrow ? 0 : Math.min(2.5, Math.max(0, visLen - 8));
+
+        var x1 = pStart.x;
+        var y1 = pStart.y;
+        var x2 = pEnd.x - dirX * retract;
+        var y2 = pEnd.y - dirY * retract;
+
+        var statusKey = edgeColorForStatusKey(edge.status);
+        var lineAttrs = {
           x1: x1.toFixed(1),
           y1: y1.toFixed(1),
           x2: x2.toFixed(1),
           y2: y2.toFixed(1),
+          "data-edge-from": edge.from,
+          "data-edge-to": edge.to,
           stroke: edgeColorForStatus(edge.status),
           "stroke-width":
             edge.status === "idle"
               ? "1.6"
               : edge.status === "error" || edge.status === "accent" || edge.status === "ok" || edge.status === "dns"
-                ? "2.4"
+                ? "2.3"
                 : "1.9",
-          "stroke-linecap": "round"
-        });
+          "stroke-linecap": "butt"
+        };
+        if (!edge.noArrow) {
+          lineAttrs["marker-end"] = "url(#arrow-" + prefix + "-" + statusKey + ")";
+        }
+
+        var line = el("line", lineAttrs);
         if (edge.status === "idle") {
           line.setAttribute("opacity", "0.48");
         }
@@ -346,20 +454,18 @@
         edgeLayer.appendChild(line);
 
         if (edge.label) {
-          var pA = boxBoundaryPoint(a, b.x, b.y);
-          var pB = boxBoundaryPoint(b, a.x, a.y);
           edgeMeta.push({
             a: a,
             b: b,
-            mx: (pA.x + pB.x) / 2 + nx,
-            my: (pA.y + pB.y) / 2 + ny,
+            mx: (x1 + x2) / 2,
+            my: (y1 + y2) / 2,
             label: edge.label,
             stepNum: edge.stepNum,
             status: edge.status,
             slotIdx: slotIdx,
             totalInGroup: items.length,
             preferredDy: labelOffsetFor(slotIdx, items.length, edge.labelDy),
-            dx: items.length > 1 ? (slotIdx % 2 === 0 ? -6 : 6) : 0
+            dx: items.length > 1 ? (slotIdx % 2 === 0 ? -8 : 8) : 0
           });
         }
       });
@@ -398,7 +504,7 @@
           y: (n.y - n.halfH + 3).toFixed(1),
           width: n.w,
           height: n.h,
-          rx: 8,
+          rx: 3,
           fill: "rgba(20, 20, 20, 0.08)"
         })
       );
@@ -409,7 +515,7 @@
         y: (n.y - n.halfH).toFixed(1),
         width: n.w,
         height: n.h,
-        rx: 8,
+        rx: 3,
         fill: theme.fill,
         stroke: theme.stroke,
         "stroke-width": n.status === "accent" || n.clickable ? "2" : "1.5",
@@ -442,7 +548,7 @@
           y: (topY + 14.5).toFixed(1),
           width: 8,
           height: 8,
-          rx: 0,
+          rx: 4,
           fill: theme.dot,
           "data-node-dot": n.id
         })
@@ -646,7 +752,7 @@
           y: (chosenY - pillH / 2).toFixed(1),
           width: pillW,
           height: pillH,
-          rx: 6,
+          rx: 3,
           fill: "#ffffff",
           stroke: pillStroke,
           "stroke-width": "1.25"

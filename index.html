@@ -64,26 +64,26 @@
     <section id="view-landing" class="view-section">
       <div class="hero-card">
         <div class="hero-eyebrow">มหาวิทยาลัยเทคโนโลยีอันดับ 0 ของประเทศไทย · Offline Lab</div>
-        <h1>ลองทำให้เว็บมหาลัยล่ม แล้วฝึกกู้ระบบกลับมา</h1>
+        <h1>ลองทำให้เว็บมหาลัยล่ม แล้วไปแก้ระบบในเคสปริศนา</h1>
         <p class="hero-lead">
-          แต่ละด่านเริ่มจากลอง <strong>ทำให้เว็บล่มก่อน</strong> เพื่อดูอาการ Error ทั้ง 8 แบบบนเว็บจำลอง <code>rank0tech.ac.th</code> แล้วค่อยลงมือ <strong>แก้และกู้ระบบกลับคืน</strong>
+          แยก 2 โหมดชัดเจน: <strong>แคมเปญหลัก (ด่าน 0–6)</strong> พังระบบให้ดูอาการ Error ทั้ง 8 แบบบน <code>rank0tech.ac.th</code> ส่วน <strong>โหมดเคสปริศนา (5 คดี)</strong> รับบท SRE แก้ระบบจริงให้กลับมาใช้งานได้
         </p>
 
         <div class="hero-grid">
           <div class="hero-stat-box">
             <span class="hero-stat-num">01</span>
-            <span class="stat-label">6 โซนทดลองจริง</span>
-            <span class="stat-value">DNS, HTTP, Proxy, Nginx, LB &amp; SPOF</span>
+            <span class="stat-label">7 ด่านทดลอง (0–6)</span>
+            <span class="stat-value">พังระบบเพื่อเรียนรู้: DNS, HTTP, Proxy, Nginx, LB &amp; SPOF</span>
           </div>
           <div class="hero-stat-box">
             <span class="hero-stat-num">02</span>
-            <span class="stat-label">บันทึกเว็บล่ม</span>
-            <span class="stat-value">เก็บอาการพังครบ 8 รูปแบบ + มินิเบราว์เซอร์สด</span>
+            <span class="stat-label">โหมดเคสปริศนา 5 คดี</span>
+            <span class="stat-value">สืบ log, DNS Panel, Network Trace &amp; nginx.conf แล้วกู้ระบบจริง</span>
           </div>
           <div class="hero-stat-box">
             <span class="hero-stat-num">03</span>
-            <span class="stat-label">โหมด Sandbox หลังจบ</span>
-            <span class="stat-value">เปิด-ปิดโหนด คุมบอท และจูนคลัสเตอร์ได้อย่างอิสระ</span>
+            <span class="stat-label">บันทึกเว็บล่ม &amp; Sandbox</span>
+            <span class="stat-value">เก็บอาการครบ 8 แบบ พร้อมเปิด-ปิดโหนดได้อย่างอิสระ</span>
           </div>
         </div>
 
@@ -411,7 +411,17 @@
           </div>
 
           <div class="monitor-box">
+            <div class="monitor-tabs" role="tablist">
+              <button type="button" class="monitor-tab is-active" id="tab-inc-monitor-browser" role="tab" aria-selected="true">
+                เว็บจำลอง
+              </button>
+              <button type="button" class="monitor-tab" id="tab-inc-monitor-trace" role="tab" aria-selected="false">
+                Network Trace
+              </button>
+              <button type="button" class="monitor-expand-btn" id="btn-inc-browser-expand" aria-expanded="false">ขยายเว็บ</button>
+            </div>
             <div id="inc-browser-mount" class="monitor-pane"></div>
+            <div id="inc-trace-mount" class="monitor-pane" hidden></div>
           </div>
         </aside>
 
@@ -430,9 +440,10 @@
           </div>
 
           <div class="incident-tabs" role="tablist">
-            <button type="button" class="incident-tab is-active" id="tab-inc-terminal" role="tab" aria-selected="true">เทอร์มินัล</button>
-            <button type="button" class="incident-tab" id="tab-inc-config" role="tab" aria-selected="false">nginx.conf</button>
-            <button type="button" class="incident-tab" id="tab-inc-controls" role="tab" aria-selected="false">แผงระบบ &amp; โหนด</button>
+            <button type="button" class="incident-tab is-active" id="tab-inc-terminal" data-inc-tab="terminal" role="tab" aria-selected="true">เทอร์มินัล</button>
+            <button type="button" class="incident-tab" id="tab-inc-dns" data-inc-tab="dns" role="tab" aria-selected="false">DNS</button>
+            <button type="button" class="incident-tab" id="tab-inc-config" data-inc-tab="config" role="tab" aria-selected="false">nginx.conf</button>
+            <button type="button" class="incident-tab" id="tab-inc-controls" data-inc-tab="controls" role="tab" aria-selected="false">แผงระบบ &amp; โหนด</button>
           </div>
 
           <div class="workspace-scroll">
