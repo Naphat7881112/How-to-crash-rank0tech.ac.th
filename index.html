@@ -25,10 +25,20 @@
 
     <div class="topbar-actions">
       <span id="storage-warning" class="storage-pill" hidden>บันทึกชั่วคราวในหน่วยความจำ</span>
-      <div class="xp-pill" id="hud-xp-pill" title="ยศและค่าประสบการณ์จากการทดลองและกู้ระบบ">
-        <span class="xp-rank" id="hud-rank-label">Script Kiddie</span>
+      <div class="xp-pill" id="hud-xp-pill" tabindex="0" aria-describedby="hud-xp-popover" title="ระดับและค่าประสบการณ์จากการทดลองและกู้ระบบ">
+        <span class="xp-rank" id="hud-rank-label">Web Beginner</span>
         <span class="xp-val tabular" id="hud-xp-value">0 XP</span>
         <span class="xp-mini-track"><span class="xp-mini-fill" id="hud-xp-fill"></span></span>
+        <div class="xp-popover" id="hud-xp-popover" role="tooltip">
+          <div class="xp-pop-head">
+            <span class="xp-pop-level" id="hud-xp-pop-level">Lv.1 / 8 · Web Beginner</span>
+            <span class="xp-pop-pct tabular" id="hud-xp-pop-pct">0%</span>
+          </div>
+          <p class="xp-pop-note" id="hud-xp-pop-note">เพิ่งเริ่มทำความรู้จักการเปิดเว็บและ DNS</p>
+          <div class="xp-pop-track"><span class="xp-pop-fill" id="hud-xp-pop-fill"></span></div>
+          <p class="xp-pop-meta tabular" id="hud-xp-pop-meta">0 / 200 XP · อีก 200 XP เลื่อนเป็น DNS Explorer</p>
+          <p class="xp-pop-rates">ภารกิจ +30 · เว็บล่ม +45 · Quiz +20 · ผ่านด่าน +60 · เคสปริศนา +120</p>
+        </div>
       </div>
       <div class="topbar-menu-wrap" id="topbar-menu-wrap">
         <button type="button" class="btn btn-menu-trigger btn-sm" id="btn-topbar-menu" aria-haspopup="true" aria-expanded="false" aria-controls="topbar-menu-popover">

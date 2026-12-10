@@ -1006,6 +1006,8 @@
             : "report";
       }
 
+      merged.lastRankIndex = getRankInfo(merged.xp || 0).index;
+
       return merged;
     } catch (e) {
       memoryFallback = true;
@@ -1213,7 +1215,9 @@
   }
 
   function getRankInfo(xpVal) {
-    var ranks = (DATA.progression && DATA.progression.ranks) || [{ minXp: 0, title: "Script Kiddie" }];
+    var ranks = (DATA.progression && DATA.progression.ranks) || [
+      { minXp: 0, title: "Web Beginner", note: "เพิ่งเริ่มทำความรู้จักการเปิดเว็บและ DNS" }
+    ];
     var idx = 0;
     for (var i = 0; i < ranks.length; i++) {
       if (xpVal >= ranks[i].minXp) idx = i;
@@ -1226,9 +1230,14 @@
     }
     return {
       index: idx,
+      level: idx + 1,
+      totalLevels: ranks.length,
       title: curr.title,
+      note: curr.note || "",
       xp: xpVal,
       nextMinXp: next ? next.minXp : curr.minXp,
+      nextTitle: next ? next.title : "",
+      remainingXp: next ? Math.max(0, next.minXp - xpVal) : 0,
       isMax: !next,
       pct: pct
     };
@@ -1236,12 +1245,30 @@
 
   function renderXpHud() {
     var info = getRankInfo(state.xp || 0);
+    var pillEl = byId("hud-xp-pill");
     var rankEl = byId("hud-rank-label");
     var valEl = byId("hud-xp-value");
     var fillEl = byId("hud-xp-fill");
+    var popLevelEl = byId("hud-xp-pop-level");
+    var popPctEl = byId("hud-xp-pop-pct");
+    var popNoteEl = byId("hud-xp-pop-note");
+    var popFillEl = byId("hud-xp-pop-fill");
+    var popMetaEl = byId("hud-xp-pop-meta");
+    var metaText = info.isMax
+      ? info.xp + " XP · ถึงระดับสูงสุดแล้ว (เต็มระบบ 2,280 XP)"
+      : info.xp + " / " + info.nextMinXp + " XP · อีก " + info.remainingXp + " XP เลื่อนเป็น " + info.nextTitle;
+
     if (rankEl) rankEl.textContent = info.title;
     if (valEl) valEl.textContent = info.xp + " XP";
     if (fillEl) fillEl.style.width = info.pct + "%";
+    if (popLevelEl) popLevelEl.textContent = "Lv." + info.level + " / " + info.totalLevels + " · " + info.title;
+    if (popPctEl) popPctEl.textContent = info.isMax ? "MAX" : info.pct + "%";
+    if (popNoteEl) popNoteEl.textContent = info.note;
+    if (popFillEl) popFillEl.style.width = info.pct + "%";
+    if (popMetaEl) popMetaEl.textContent = metaText;
+    if (pillEl) {
+      pillEl.title = "Lv." + info.level + "/" + info.totalLevels + " " + info.title + " (" + metaText + ")";
+    }
   }
 
   function renderSoundToggle() {
@@ -1354,7 +1381,7 @@
     if (info.index > (state.lastRankIndex || 0)) {
       state.lastRankIndex = info.index;
       SOUND.playBadge();
-      showToast("เลื่อนระดับยศใหม่", "คุณได้เลื่อนยศเป็น " + info.title, "ok");
+      showToast("เลื่อนระดับใหม่", "คุณได้เลื่อนระดับเป็น Lv." + info.level + " · " + info.title, "ok");
     }
 
     renderXpHud();
@@ -1532,9 +1559,9 @@
       return {
         idPrefix: "s0",
         nodes: [
-          { id: "client", x: 108, y: 180, label: "เบราว์เซอร์", sub: "rank0tech.ac.th", status: "ok" },
-          { id: "dns", x: 375, y: 95, label: "DNS", sub: "สมุดโทรศัพท์ของเว็บ", status: "dns" },
-          { id: "server", x: 642, y: 180, label: "เซิร์ฟเวอร์", sub: "203.0.113.10", status: "accent" }
+          { id: "client", x: 108, y: 192, label: "เบราว์เซอร์", sub: "198.51.100.42", status: "ok" },
+          { id: "dns", x: 375, y: 80, label: "DNS Resolver", sub: "198.51.100.53", status: "dns" },
+          { id: "server", x: 642, y: 192, label: "เซิร์ฟเวอร์เว็บ", sub: "203.0.113.10:443", status: "accent" }
         ],
         edges: [
           {
@@ -1543,6 +1570,9 @@
             label: "ถาม IP",
             reverseLabel: "203.0.113.10",
             stepNum: 1,
+            reverseStepNum: 2,
+            labelDy: -18,
+            reverseLabelDy: 20,
             status: "dns",
             reverseStatus: "dns",
             bidirectional: true
@@ -1552,7 +1582,10 @@
             to: "server",
             label: "ขอหน้าเว็บ",
             reverseLabel: "200 OK",
-            stepNum: 2,
+            stepNum: 3,
+            reverseStepNum: 4,
+            labelDy: -18,
+            reverseLabelDy: 20,
             status: "accent",
             reverseStatus: "ok",
             bidirectional: true
@@ -1566,29 +1599,29 @@
       return {
         idPrefix: "s1",
         nodes: [
-          { id: "client", x: 108, y: 180, label: "ผู้ใช้", sub: "198.51.100.42", status: "ok" },
+          { id: "client", x: 104, y: 192, label: "ผู้ใช้ (คุณ)", sub: "198.51.100.42", status: "ok" },
           {
             id: "dns",
-            x: 375,
-            y: 95,
-            label: "DNS Server",
-            sub: dnsOk ? "-> 203.0.113.10" : "-> 203.0.113.99 (ผิด)",
+            x: 362,
+            y: 74,
+            label: "DNS Resolver",
+            sub: dnsOk ? "198.51.100.53 -> .10" : "198.51.100.53 -> .99",
             status: dnsOk ? "dns" : "error"
           },
           {
             id: "proxy-1",
-            x: 642,
-            y: 120,
-            label: "เซิร์ฟเวอร์มหาลัย",
-            sub: "203.0.113.10 (เปิดอยู่)",
+            x: 646,
+            y: 136,
+            label: "Proxy-1 (หน้าด่าน)",
+            sub: "203.0.113.10:443 (เปิด)",
             status: dnsOk ? "accent" : "idle"
           },
           {
             id: "broken-ip",
-            x: 642,
-            y: 255,
+            x: 646,
+            y: 274,
             label: "เครื่องที่ไม่ทำงาน",
-            sub: "203.0.113.99 (ไม่มีเครื่อง)",
+            sub: dnsOk ? "203.0.113.99 (ยังไม่ชี้มา)" : "203.0.113.99 (Timeout)",
             status: dnsOk ? "idle" : "error"
           }
         ],
@@ -1599,6 +1632,9 @@
             label: "ถาม DNS",
             reverseLabel: sd.s1.dnsIp,
             stepNum: 1,
+            reverseStepNum: 2,
+            labelDy: -18,
+            reverseLabelDy: 20,
             status: dnsOk ? "dns" : "error",
             reverseStatus: dnsOk ? "dns" : "error",
             bidirectional: true
@@ -1607,9 +1643,12 @@
             ? {
                 from: "client",
                 to: "proxy-1",
-                label: "GET /",
+                label: "HTTPS GET /",
                 reverseLabel: "200 OK",
-                stepNum: 2,
+                stepNum: 3,
+                reverseStepNum: 4,
+                labelDy: -18,
+                reverseLabelDy: 20,
                 status: "accent",
                 reverseStatus: "ok",
                 bidirectional: true
@@ -1618,7 +1657,7 @@
                 from: "client",
                 to: "broken-ip",
                 label: "Timeout -> .99",
-                stepNum: 2,
+                stepNum: 3,
                 status: "error",
                 dashed: true
               }
@@ -1628,50 +1667,59 @@
 
     if (stage.id === "stage-2") {
       var mUp = sd.s2.mainWebOnline !== false;
+      var is404 = mUp && state.browserPath === "/secret-page";
+      var isOld = state.browserPath === "/old-service";
       return {
         idPrefix: "s2",
         nodes: [
-          { id: "client", x: 105, y: 180, label: "ผู้ใช้", sub: "Browser / ping", status: "ok" },
-          { id: "proxy-1", x: 375, y: 180, label: "Proxy-1", sub: "203.0.113.10:80/443", status: "accent" },
+          { id: "client", x: 102, y: 180, label: "ผู้ใช้ (คุณ)", sub: "198.51.100.42", status: "ok" },
+          { id: "proxy-1", x: 368, y: 180, label: "Proxy-1 (หน้าด่าน)", sub: "203.0.113.10:443", status: "accent" },
           {
             id: "main-web",
-            x: 645,
-            y: 105,
+            x: 648,
+            y: 96,
             label: "main-web",
-            sub: mUp ? "10.0.1.11:3000 (เปิด)" : "10.0.1.11:3000 (ดับ)",
+            sub: !mUp ? "10.0.1.11:3000 (ดับ)" : is404 ? "10.0.1.11:3000 (404 พาธ)" : "10.0.1.11:3000 (เปิด)",
             status: mUp ? "ok" : "error"
           },
           {
             id: "offline-node",
-            x: 645,
-            y: 255,
+            x: 648,
+            y: 264,
             label: "old-service",
-            sub: "10.0.1.99:9999 (ปิด)",
-            status: "error"
+            sub: "10.0.1.99:9999 (ปิดพอร์ต)",
+            status: isOld ? "error" : "idle"
           }
         ],
         edges: [
           {
             from: "client",
             to: "proxy-1",
-            label: "HTTP",
-            reverseLabel: mUp ? "200 OK" : "502",
+            label: "HTTPS :443",
+            reverseLabel: !mUp || isOld ? "502" : is404 ? "404" : "200 OK",
             stepNum: 1,
+            reverseStepNum: 2,
             status: "accent",
-            reverseStatus: mUp ? "ok" : "error",
+            reverseStatus: !mUp || isOld ? "error" : is404 ? "warn" : "ok",
             bidirectional: true
           },
           {
             from: "proxy-1",
             to: "main-web",
-            label: mUp ? ":3000" : ":3000 (ปิด)",
-            reverseLabel: mUp ? "Reply" : "",
-            stepNum: 2,
-            status: mUp ? "ok" : "error",
+            label: !mUp ? ":3000 (ปิด)" : is404 ? "/secret-page" : "/ -> :3000",
+            reverseLabel: !mUp ? "" : is404 ? "404" : "200 OK",
+            status: !mUp ? "error" : is404 ? "warn" : "ok",
+            reverseStatus: is404 ? "warn" : "ok",
             dashed: !mUp,
             bidirectional: mUp
           },
-          { from: "proxy-1", to: "offline-node", label: "/old-service (502)", status: "error", dashed: true }
+          {
+            from: "proxy-1",
+            to: "offline-node",
+            label: isOld ? "/old-service -> 502" : "/old-service (ปิด)",
+            status: isOld ? "error" : "idle",
+            dashed: true
+          }
         ]
       };
     }
@@ -1679,63 +1727,78 @@
     if (stage.id === "stage-3") {
       var s3 = sd.s3;
       var hasRev = s3.serverSlot === "reverse";
-      var nodes = [
-        { id: "client", x: 148, y: 102, label: "ผู้ใช้ / บอท", sub: "198.51.100.42", status: s3.directAttackExposed ? "error" : "ok" },
-        {
-          id: "fwd",
-          x: 148,
-          y: 268,
-          label: "Forward Proxy (ขาออก)",
-          sub: "อยู่ฝั่งผู้ใช้งาน",
-          status: "idle"
-        },
-        {
-          id: "rev",
-          x: 602,
-          y: 102,
-          label: hasRev ? "Reverse Proxy" : "เปิดโล่งไม่มี Proxy",
-          sub: hasRev ? "203.0.113.10 (ด่านหน้า)" : "DNS only · ยิงตรง :3000 ได้",
-          status: hasRev ? "accent" : "error"
-        },
-        {
-          id: "main-web",
-          x: 602,
-          y: 268,
-          label: "Uni Origin",
-          sub: s3.directAttackExposed && !hasRev ? "10.0.1.11:3000 (503 ล่ม)" : "10.0.1.11:3000",
-          status: s3.directAttackExposed && !hasRev ? "error" : "ok"
-        }
+      var nodes3 = [
+        { id: "bot", x: 108, y: 76, label: "บอทโจมตี", sub: "198.51.100.99", status: "warn", compact: true },
+        { id: "client", x: 108, y: 184, label: "ผู้ใช้ปกติ", sub: "198.51.100.42", status: "ok", compact: true },
+        { id: "fwd", x: 108, y: 294, label: "Forward Proxy", sub: "ทางเลือกฝั่งผู้ใช้", status: "idle", compact: true }
       ];
-      return {
-        idPrefix: "s3",
-        zoneBox: {
-          x: 462,
-          y: 26,
-          w: 282,
-          h: 308,
-          protected: hasRev,
-          label: hasRev ? "Reverse Proxy Shield (ซ่อน IP หลังบ้าน)" : "Origin IP รั่วไหล: เข้าถึง :3000 ได้ตรง"
-        },
-        nodes: nodes,
-        edges: [
-          { from: "client", to: "fwd", label: "ฝั่ง Client", status: "idle", dashed: true },
+      var edges3;
+      if (hasRev) {
+        nodes3.push({
+          id: "proxy-1",
+          x: 376,
+          y: 180,
+          label: "Proxy-1 (Reverse Proxy)",
+          sub: "203.0.113.10:443",
+          status: "accent"
+        });
+        nodes3.push({
+          id: "main-web",
+          x: 644,
+          y: 180,
+          label: "Uni Origin (main-web)",
+          sub: "ใน: 10.0.1.11:3000",
+          status: "ok"
+        });
+        edges3 = [
+          { from: "bot", to: "proxy-1", label: "Bot Flood", reverseLabel: "429 บล็อก", status: "warn", reverseStatus: "error", bidirectional: true },
+          { from: "client", to: "proxy-1", label: "HTTPS :443", reverseLabel: "200 OK", status: "accent", reverseStatus: "ok", bidirectional: true },
+          { from: "client", to: "fwd", status: "idle", dashed: true },
+          { from: "fwd", to: "proxy-1", status: "idle", dashed: true },
+          { from: "proxy-1", to: "main-web", label: "ใน :3000", reverseLabel: "200 OK", status: "ok", reverseStatus: "ok", bidirectional: true }
+        ];
+      } else {
+        nodes3.push({
+          id: "main-web",
+          x: 612,
+          y: 180,
+          label: "Uni Origin (main-web)",
+          sub: s3.directAttackExposed ? "203.0.113.11:3000 (503 ล่ม)" : "203.0.113.11:3000 (เปิดโล่ง)",
+          status: s3.directAttackExposed ? "error" : "ok"
+        });
+        edges3 = [
           {
-            from: "client",
-            to: "rev",
-            label: s3.directAttackExposed ? "Direct Flood" : "เข้าตรง Origin",
+            from: "bot",
+            to: "main-web",
+            label: s3.directAttackExposed ? "Direct Flood :3000" : "สแกนพอร์ต :3000",
+            reverseLabel: s3.directAttackExposed ? "503 Overload" : "",
             stepNum: 1,
+            reverseStepNum: s3.directAttackExposed ? 2 : undefined,
             status: s3.directAttackExposed ? "error" : "warn",
-            bidirectional: !s3.directAttackExposed
+            reverseStatus: "error",
+            dashed: !s3.directAttackExposed,
+            bidirectional: !!s3.directAttackExposed
           },
           {
-            from: "rev",
+            from: "client",
             to: "main-web",
-            label: s3.directAttackExposed ? "503 Overload" : "Exposed :3000",
-            stepNum: 2,
-            status: "error",
-            dashed: true
-          }
-        ]
+            label: "เข้าเว็บตรง :3000",
+            reverseLabel: s3.directAttackExposed ? "503" : "200 OK",
+            status: "warn",
+            reverseStatus: s3.directAttackExposed ? "error" : "ok",
+            bidirectional: true
+          },
+          { from: "client", to: "fwd", status: "idle", dashed: true },
+          { from: "fwd", to: "main-web", label: "ทางเลือก: ผ่าน Forward", status: "idle", dashed: true }
+        ];
+      }
+      return {
+        idPrefix: "s3",
+        zoneBox: hasRev
+          ? { x: 518, y: 66, w: 230, h: 228, protected: true, label: "เครือข่ายภายใน (ซ่อน IP จริง)" }
+          : { x: 470, y: 48, w: 274, h: 268, protected: false, label: "จำลองตัด Proxy-1 ออก: Public IP โล่ง" },
+        nodes: nodes3,
+        edges: edges3
       };
     }
 
@@ -1743,6 +1806,68 @@
       var s4 = sd.s4;
       var routes = s4.appliedRoutes || { library: "library-svc:4000", register: "register-svc:5000" };
       var selfBanned = s4.rateLimitEnabled && !s4.xffEnabled;
+      var activeSub4 = stage.subPages[state.activeSubPage];
+      var isXffView = activeSub4 ? (activeSub4.id === "xff" || (activeSub4.id !== "nginx" && selfBanned)) : selfBanned;
+
+      if (isXffView) {
+        return {
+          idPrefix: "s4x",
+          nodes: [
+            { id: "client", x: 102, y: 114, label: "ผู้ใช้ปกติ", sub: "198.51.100.42", status: "ok" },
+            { id: "bot", x: 102, y: 250, label: "บอทส่งถี่", sub: "198.51.100.99", status: selfBanned ? "warn" : "idle" },
+            {
+              id: "proxy-1",
+              x: 372,
+              y: 180,
+              label: "Proxy-1 (Nginx)",
+              sub: selfBanned ? "ใน 10.0.1.2 (ถูกแบน)" : "ใน 10.0.1.2 · XFF: OFF",
+              status: selfBanned ? "warn" : "accent"
+            },
+            {
+              id: "main-web",
+              x: 644,
+              y: 180,
+              label: "main-web (หลังบ้าน)",
+              sub: selfBanned ? "10.0.1.11:3000 · แบน .1.2" : "10.0.1.11:3000 · ปกติ",
+              status: selfBanned ? "error" : "ok"
+            }
+          ],
+          edges: [
+            {
+              from: "client",
+              to: "proxy-1",
+              label: "HTTPS :443",
+              reverseLabel: selfBanned ? "429 Blocked" : "200 OK",
+              stepNum: 1,
+              reverseStepNum: selfBanned ? 4 : undefined,
+              status: "accent",
+              reverseStatus: selfBanned ? "error" : "ok",
+              bidirectional: true
+            },
+            {
+              from: "bot",
+              to: "proxy-1",
+              label: selfBanned ? "ยิงคำขอถี่" : "รอทดสอบ",
+              reverseLabel: selfBanned ? "429" : "",
+              status: selfBanned ? "warn" : "idle",
+              reverseStatus: "error",
+              dashed: !selfBanned,
+              bidirectional: selfBanned
+            },
+            {
+              from: "proxy-1",
+              to: "main-web",
+              label: "src: 10.0.1.2 (ไร้ XFF)",
+              reverseLabel: selfBanned ? "429 แบน 10.0.1.2" : "200 OK",
+              stepNum: 2,
+              reverseStepNum: selfBanned ? 3 : undefined,
+              status: "warn",
+              reverseStatus: selfBanned ? "error" : "ok",
+              bidirectional: true
+            }
+          ]
+        };
+      }
 
       function targetIdFor(svcStr) {
         if (svcStr === "main-web:3000") return "main-web";
@@ -1757,38 +1882,38 @@
       return {
         idPrefix: "s4",
         nodes: [
-          { id: "client", x: 92, y: 180, label: "ผู้ใช้", sub: "198.51.100.42", status: selfBanned ? "error" : "ok" },
+          { id: "client", x: 92, y: 180, label: "ผู้ใช้ (คุณ)", sub: "198.51.100.42", status: "ok" },
           {
             id: "proxy-1",
             x: 348,
             y: 180,
-            label: "Nginx Virtual Host",
-            sub: selfBanned ? "429 Self-Ban (10.0.1.2)" : "server_name · XFF: OFF",
-            status: selfBanned ? "error" : "accent"
+            label: "Proxy-1 (Nginx)",
+            sub: "นอก .10 · ใน 10.0.1.2",
+            status: "accent"
           },
-          { id: "main-web", x: 656, y: 56, label: "main-web", sub: "10.0.1.11:3000", status: "ok" },
+          { id: "main-web", x: 652, y: 56, label: "main-web", sub: "10.0.1.11:3000", status: "ok" },
           {
             id: "library-svc",
-            x: 656,
+            x: 652,
             y: 138,
             label: "library-svc",
-            sub: "10.0.1.12:4000",
-            status: libNode === "library-svc" ? "ok" : "warn"
+            sub: libNode === "library-svc" ? "10.0.1.12:4000" : "10.0.1.12:4000 (ไม่มีทราฟฟิก)",
+            status: libNode === "library-svc" ? "ok" : "idle"
           },
           {
             id: "register-svc",
-            x: 656,
+            x: 652,
             y: 222,
             label: "register-svc",
-            sub: "10.0.1.13:5000",
-            status: regNode === "register-svc" ? "ok" : "warn"
+            sub: regNode === "register-svc" ? "10.0.1.13:5000" : "10.0.1.13:5000 (ไม่มีทราฟฟิก)",
+            status: regNode === "register-svc" ? "ok" : "idle"
           },
           {
             id: "offline-node",
-            x: 656,
+            x: 652,
             y: 306,
             label: "offline-node",
-            sub: "10.0.1.99:9999 (ปิด)",
+            sub: "10.0.1.99:9999 (ปิดพอร์ต)",
             status: libNode === "offline-node" || regNode === "offline-node" ? "error" : "idle"
           }
         ],
@@ -1796,12 +1921,12 @@
           {
             from: "client",
             to: "proxy-1",
-            label: selfBanned ? "429 Blocked" : "HTTPS",
-            reverseLabel: selfBanned ? "" : "Reply",
+            label: "HTTPS :443",
+            reverseLabel: "Reply",
             stepNum: 1,
-            status: selfBanned ? "error" : "accent",
+            status: "accent",
             reverseStatus: "ok",
-            bidirectional: !selfBanned
+            bidirectional: true
           },
           { from: "proxy-1", to: "main-web", label: "@ (main)", status: "ok", bidirectional: true },
           {
@@ -1829,12 +1954,9 @@
       var sim = BROWSER.evaluate(state);
       var loads = sim.loads || [0, 0, 0];
       var nodes5 = s5.webNodes || [true, true, true];
-      var totalIn = s5.botFlood ? (s5.rateLimitEnabled ? "6 + บอทถูกตัด" : "18 req/s (6 + บอท 12)") : "6 req/s";
-      var edgeTrafficLabel = s5.botFlood ? (s5.rateLimitEnabled ? "6 req/s (กรองบอท)" : "18 req/s (Bot)") : "6 req/s";
       var lbSub =
-        s5.lbMode === "round_robin"
-          ? "Round Robin" + (s5.healthCheck ? " + HC" : "")
-          : "Single -> web-1 เท่านั้น";
+        "203.0.113.10:443 · " +
+        (s5.lbMode === "round_robin" ? "Round Robin" + (s5.healthCheck ? " + HC" : "") : "Single -> web-1");
 
       function statusFor5(idx) {
         if (!nodes5[idx]) return "error";
@@ -1854,26 +1976,34 @@
         nodes: [
           {
             id: "client",
-            x: 96,
-            y: 180,
-            label: s5.botFlood ? "ผู้ใช้ + บอท" : "ผู้ใช้ (ทราฟฟิก)",
-            sub: totalIn,
-            status: s5.botFlood && !s5.rateLimitEnabled ? "error" : "ok"
+            x: 98,
+            y: 114,
+            label: "ผู้ใช้ปกติ",
+            sub: "6 req/s",
+            status: "ok"
+          },
+          {
+            id: "bot",
+            x: 98,
+            y: 250,
+            label: "บอทยิงถล่ม",
+            sub: s5.botFlood ? (s5.rateLimitEnabled ? "12 req/s (ถูกตัด)" : "12 req/s (กำลังยิง)") : "0 req/s (รอทดสอบ)",
+            status: s5.botFlood ? "warn" : "idle"
           },
           {
             id: "proxy-1",
-            x: 374,
+            x: 372,
             y: 180,
-            label: "Reverse Proxy",
+            label: "Proxy-1 (Reverse Proxy)",
             sub: lbSub,
             status: sim.statusCode === 200 ? "accent" : "warn",
-            w: 196
+            w: 214
           },
           {
             id: "web-1",
             x: 656,
             y: 74,
-            label: "web-1 (" + (nodes5[0] ? loads[0] + "/4" : "ปิด") + ")",
+            label: "web-1 (" + (nodes5[0] ? loads[0] + "/4 req/s" : "ปิด") + ")",
             sub: "10.0.1.21:8080",
             status: statusFor5(0),
             bar: nodes5[0] ? Math.min(1, loads[0] / 4) : 0
@@ -1882,7 +2012,7 @@
             id: "web-2",
             x: 656,
             y: 180,
-            label: "web-2 (" + (nodes5[1] ? loads[1] + "/4" : "ปิด") + ")",
+            label: "web-2 (" + (nodes5[1] ? loads[1] + "/4 req/s" : "ปิด") + ")",
             sub: "10.0.1.22:8080",
             status: statusFor5(1),
             bar: nodes5[1] ? Math.min(1, loads[1] / 4) : 0,
@@ -1892,7 +2022,7 @@
             id: "web-3",
             x: 656,
             y: 286,
-            label: "web-3 (" + (nodes5[2] ? loads[2] + "/4" : "ปิด") + ")",
+            label: "web-3 (" + (nodes5[2] ? loads[2] + "/4 req/s" : "ปิด") + ")",
             sub: "10.0.1.23:8080",
             status: statusFor5(2),
             bar: nodes5[2] ? Math.min(1, loads[2] / 4) : 0
@@ -1902,11 +2032,18 @@
           {
             from: "client",
             to: "proxy-1",
-            label: edgeTrafficLabel,
+            label: "6 req/s",
             reverseLabel: String(sim.statusCode || "ERR"),
-            status: s5.botFlood && !s5.rateLimitEnabled ? "error" : "accent",
+            status: "accent",
             reverseStatus: sim.statusCode === 200 ? "ok" : "error",
             bidirectional: true
+          },
+          {
+            from: "bot",
+            to: "proxy-1",
+            label: s5.botFlood ? (s5.rateLimitEnabled ? "12 req/s (ตัด)" : "12 req/s (Bot)") : "บอท (ปิด)",
+            status: s5.botFlood ? "warn" : "idle",
+            dashed: !s5.botFlood
           },
           { from: "proxy-1", to: "web-1", status: statusFor5(0), bidirectional: isActiveBackend5(0) && loads[0] <= 4 },
           {
@@ -1934,41 +2071,50 @@
     var wNodes6 = s6.webNodes || [true, true, true];
     var vipOnProxy1 = p1Up;
     var activeProxyId = vipOnProxy1 ? "proxy-1" : failoverOn ? "proxy-2" : "proxy-1";
+    var inactiveProxyId = activeProxyId === "proxy-1" ? "proxy-2" : "proxy-1";
+    var vipAlive = vipOnProxy1 || failoverOn;
 
     var edges6 = [
       {
         from: "client",
         to: "dns",
-        label: "ถาม DNS",
-        reverseLabel: "203.0.113.10",
+        label: "DNS",
+        reverseLabel: ".10",
         stepNum: 1,
         status: "dns",
         reverseStatus: "dns",
         bidirectional: true
       },
       {
-        from: "dns",
-        to: "proxy-1",
-        label: vipOnProxy1 ? "VIP .10" : failoverOn ? "Timeout" : "VIP BLACKOUT",
-        reverseLabel: vipOnProxy1 ? "200 OK" : "",
+        from: "client",
+        to: "vip",
+        label: "HTTPS",
+        reverseLabel: vipAlive ? "200" : "Timeout",
         stepNum: 2,
+        status: "accent",
+        reverseStatus: vipAlive ? "ok" : "error",
+        bidirectional: true
+      },
+      {
+        from: "vip",
+        to: "proxy-1",
+        label: vipOnProxy1 ? "Active" : "ดับ",
+        stepNum: 3,
         status: vipOnProxy1 ? "ok" : "error",
         dashed: !vipOnProxy1,
         bidirectional: vipOnProxy1
+      },
+      {
+        from: "vip",
+        to: "proxy-2",
+        label: !failoverOn ? "ไม่มีตัวสำรอง" : vipOnProxy1 ? "Standby" : "Failover",
+        status: !failoverOn ? "idle" : !vipOnProxy1 ? "accent" : "idle",
+        dashed: !failoverOn || vipOnProxy1,
+        bidirectional: failoverOn && !vipOnProxy1
       }
     ];
-    if (failoverOn) {
-      edges6.push({
-        from: "dns",
-        to: "proxy-2",
-        label: !vipOnProxy1 ? "VIP Failover .10" : "Standby Sync",
-        status: !vipOnProxy1 ? "accent" : "idle",
-        dashed: vipOnProxy1,
-        bidirectional: !vipOnProxy1
-      });
-    }
     ["web-1", "web-2", "web-3"].forEach(function (wid, idx) {
-      var aliveBackend = (vipOnProxy1 || failoverOn) && !!wNodes6[idx];
+      var aliveBackend = vipAlive && !!wNodes6[idx];
       edges6.push({
         from: activeProxyId,
         to: wid,
@@ -1976,65 +2122,76 @@
         dashed: !aliveBackend,
         bidirectional: aliveBackend
       });
+      edges6.push({
+        from: inactiveProxyId,
+        to: wid,
+        status: "idle",
+        dashed: true
+      });
     });
 
     var nodes6 = [
-      { id: "client", x: 104, y: 96, label: "ผู้ใช้", sub: "198.51.100.42", status: !vipOnProxy1 && !failoverOn ? "error" : "ok" },
+      { id: "dns", x: 78, y: 72, compact: true, label: "DNS Resolver", sub: "198.51.100.53", status: "dns" },
+      { id: "client", x: 78, y: 224, compact: true, label: "ผู้ใช้ปกติ", sub: "198.51.100.42", status: "ok" },
       {
-        id: "dns",
-        x: 104,
-        y: 264,
-        label: "DNS -> VIP",
-        sub: "203.0.113.10",
-        status: "accent"
+        id: "vip",
+        x: 266,
+        y: 224,
+        compact: true,
+        label: failoverOn ? "Keepalived VIP" : "Public IP (เดี่ยว)",
+        sub: "203.0.113.10:443",
+        status: !vipAlive ? "error" : "accent"
       },
       {
         id: "proxy-1",
-        x: 382,
-        y: failoverOn ? 102 : 180,
-        label: p1Up ? "Proxy-1 (Active VIP)" : "Proxy-1 (ดับ)",
-        sub: "10.0.1.2",
+        x: 474,
+        y: 114,
+        compact: true,
+        label: p1Up ? "Proxy-1 (Active)" : "Proxy-1 (ดับ)",
+        sub: "ใน: 10.0.1.2",
         status: p1Up ? "accent" : "error",
         clickable: true
       },
       {
+        id: "proxy-2",
+        x: 474,
+        y: 276,
+        compact: true,
+        label: !failoverOn ? "Proxy-2 (ปิดไว้)" : vipOnProxy1 ? "Proxy-2 (Standby)" : "Proxy-2 (Active)",
+        sub: "ใน: 10.0.1.3",
+        status: !failoverOn ? "idle" : vipOnProxy1 ? "ok" : "accent"
+      },
+      {
         id: "web-1",
-        x: 656,
-        y: 74,
-        label: wNodes6[0] ? "web-1 (ออนไลน์)" : "web-1 (ดับ)",
+        x: 676,
+        y: 72,
+        compact: true,
+        label: wNodes6[0] ? "web-1 (เปิด)" : "web-1 (ดับ)",
         sub: "10.0.1.21:8080",
         status: wNodes6[0] ? "ok" : "error",
         clickable: true
       },
       {
         id: "web-2",
-        x: 656,
+        x: 676,
         y: 180,
-        label: wNodes6[1] ? "web-2 (ออนไลน์)" : "web-2 (ดับ)",
+        compact: true,
+        label: wNodes6[1] ? "web-2 (เปิด)" : "web-2 (ดับ)",
         sub: "10.0.1.22:8080",
         status: wNodes6[1] ? "ok" : "error",
         clickable: true
       },
       {
         id: "web-3",
-        x: 656,
+        x: 676,
         y: 286,
-        label: wNodes6[2] ? "web-3 (ออนไลน์)" : "web-3 (ดับ)",
+        compact: true,
+        label: wNodes6[2] ? "web-3 (เปิด)" : "web-3 (ดับ)",
         sub: "10.0.1.23:8080",
         status: wNodes6[2] ? "ok" : "error",
         clickable: true
       }
     ];
-    if (failoverOn) {
-      nodes6.push({
-        id: "proxy-2",
-        x: 382,
-        y: 262,
-        label: vipOnProxy1 ? "Proxy-2 (Standby)" : "Proxy-2 (Active VIP)",
-        sub: "10.0.1.3 Keepalived",
-        status: vipOnProxy1 ? "ok" : "accent"
-      });
-    }
 
     return {
       idPrefix: "s6",
@@ -2704,35 +2861,49 @@
 
     if (stage.id === "stage-2") {
       var mUp = sd.s2.mainWebOnline !== false;
-      return [
-        { path: ["client", "proxy-1", "main-web"], color: mUp ? "ok" : "error", rateMs: 840, bounceAtEnd: !mUp },
-        { path: ["client", "proxy-1", "offline-node"], color: "error", rateMs: 1850, bounceAtEnd: true }
+      var s2Streams = [
+        { path: ["client", "proxy-1", "main-web"], color: mUp ? "ok" : "error", rateMs: 840, bounceAtEnd: !mUp }
       ];
+      if (state.browserPath === "/old-service") {
+        s2Streams.push({ path: ["client", "proxy-1", "offline-node"], color: "error", rateMs: 1450, bounceAtEnd: true });
+      }
+      return s2Streams;
     }
 
     if (stage.id === "stage-3") {
       var hasRev = sd.s3.serverSlot === "reverse";
       if (hasRev) {
         return [
-          { path: ["client", "rev", "main-web"], color: "ok", rateMs: 920 },
-          { path: ["client", "rev"], color: "error", rateMs: 1050, speedMs: 260, bounceAtEnd: true }
+          { path: ["client", "proxy-1", "main-web"], color: "ok", rateMs: 920 },
+          { path: ["bot", "proxy-1"], color: "error", rateMs: 1050, speedMs: 260, bounceAtEnd: true }
         ];
       }
       return sd.s3.directAttackExposed
         ? [
-            { path: ["client", "rev", "main-web"], color: "error", rateMs: 680, speedMs: 250, bounceAtEnd: true },
-            { path: ["client", "rev", "main-web"], color: "warn", rateMs: 1040, bounceAtEnd: true }
+            { path: ["bot", "main-web"], color: "error", rateMs: 680, speedMs: 250, bounceAtEnd: true },
+            { path: ["client", "main-web"], color: "warn", rateMs: 1040, bounceAtEnd: true }
           ]
         : [
-            { path: ["client", "rev", "main-web"], color: "warn", rateMs: 960 },
-            { path: ["client", "rev", "main-web"], color: "error", rateMs: 1280, speedMs: 260 }
+            { path: ["client", "main-web"], color: "warn", rateMs: 960 },
+            { path: ["bot", "main-web"], color: "error", rateMs: 1280, speedMs: 260 }
           ];
     }
 
     if (stage.id === "stage-4") {
       var s4 = sd.s4;
-      if (s4.rateLimitEnabled && !s4.xffEnabled) {
-        return [{ path: ["client", "proxy-1"], color: "error", rateMs: 640, bounceAtEnd: true }];
+      var s4SelfBan = s4.rateLimitEnabled && !s4.xffEnabled;
+      var s4Sub = stage.subPages[state.activeSubPage];
+      var s4XffView = s4Sub ? (s4Sub.id === "xff" || (s4Sub.id !== "nginx" && s4SelfBan)) : s4SelfBan;
+      if (s4XffView) {
+        return s4SelfBan
+          ? [
+              { path: ["client", "proxy-1", "main-web"], color: "error", rateMs: 760, bounceAtEnd: true },
+              { path: ["bot", "proxy-1", "main-web"], color: "warn", rateMs: 920, bounceAtEnd: true }
+            ]
+          : [
+              { path: ["client", "proxy-1", "main-web"], color: "ok", rateMs: 1050 },
+              { path: ["bot", "proxy-1"], color: "warn", rateMs: 1450, bounceAtEnd: true }
+            ];
       }
       var routes = s4.appliedRoutes || { library: "library-svc:4000", register: "offline-node:9999" };
       var toId = function (v) {
@@ -2774,11 +2945,11 @@
       }
       if (s5.botFlood) {
         if (s5.rateLimitEnabled) {
-          s5Streams.push({ path: ["client", "proxy-1"], color: "error", rateMs: 390, speedMs: 240, bounceAtEnd: true });
+          s5Streams.push({ path: ["bot", "proxy-1"], color: "error", rateMs: 390, speedMs: 240, bounceAtEnd: true });
         } else {
-          s5Streams.push({ path: ["client", "proxy-1", "web-1"], color: "error", rateMs: 410, speedMs: 240, bounceAtEnd: true });
-          s5Streams.push({ path: ["client", "proxy-1", "web-2"], color: "error", rateMs: 470, speedMs: 240, bounceAtEnd: true });
-          s5Streams.push({ path: ["client", "proxy-1", "web-3"], color: "error", rateMs: 520, speedMs: 240, bounceAtEnd: true });
+          s5Streams.push({ path: ["bot", "proxy-1", "web-1"], color: "error", rateMs: 410, speedMs: 240, bounceAtEnd: true });
+          s5Streams.push({ path: ["bot", "proxy-1", "web-2"], color: "error", rateMs: 470, speedMs: 240, bounceAtEnd: true });
+          s5Streams.push({ path: ["bot", "proxy-1", "web-3"], color: "error", rateMs: 520, speedMs: 240, bounceAtEnd: true });
         }
       }
       return s5Streams;
@@ -2789,22 +2960,25 @@
     var p1Up = s6.proxy1Online !== false;
     var foOn = !!s6.failoverEnabled;
     if (!p1Up && !foOn) {
-      return [{ path: ["client", "dns", "proxy-1"], color: "error", rateMs: 620, bounceAtEnd: true }];
+      return [
+        { path: ["client", "dns"], color: "accent", rateMs: 2100 },
+        { path: ["client", "vip", "proxy-1"], color: "error", rateMs: 620, bounceAtEnd: true }
+      ];
     }
     var pId = p1Up ? "proxy-1" : "proxy-2";
     var w6 = s6.webNodes || [true, true, true];
-    var s6Streams = [];
+    var s6Streams = [{ path: ["client", "dns"], color: "accent", rateMs: 2200 }];
     w6.forEach(function (up, i) {
       if (up) {
         s6Streams.push({
-          path: ["client", "dns", pId, "web-" + (i + 1)],
+          path: ["client", "vip", pId, "web-" + (i + 1)],
           color: p1Up ? "ok" : "accent",
           rateMs: 740 + i * 160
         });
       }
     });
-    if (s6Streams.length === 0) {
-      s6Streams.push({ path: ["client", "dns", pId, "web-1"], color: "error", rateMs: 780, bounceAtEnd: true });
+    if (s6Streams.length === 1) {
+      s6Streams.push({ path: ["client", "vip", pId, "web-1"], color: "error", rateMs: 780, bounceAtEnd: true });
     }
     return s6Streams;
   }
@@ -3161,7 +3335,9 @@
       banner.innerHTML =
         '<div>' +
         '<div class="hero-eyebrow">แผนที่ภารกิจพังระบบ · rank0tech.ac.th</div>' +
-        '<h2 class="map-banner-title">7 ด่านทดลอง (0–6) · ยศปัจจุบัน: ' +
+        '<h2 class="map-banner-title">7 ด่านทดลอง (0–6) · ระดับปัจจุบัน: Lv.' +
+        rank.level +
+        " · " +
         escapeHtml(rank.title) +
         " (" +
         rank.xp +
@@ -4391,14 +4567,14 @@
         logs.push({ text: "2 packets transmitted, 2 received, 0% packet loss", kind: "ok" });
         pushPingTrace(host, "203.0.113.10", true);
         SOUND.playPacket();
-        TOPO.animatePacket(svgEl, model, ["client", "dns", "proxy-1", "dns", "client"], "ok", capEl, "ICMP ถึง Proxy-1 (203.0.113.10) ปกติ");
+        TOPO.animatePacket(svgEl, model, ["client", "vip", "proxy-1", "vip", "client"], "ok", capEl, "ICMP ถึง Proxy-1 (203.0.113.10) ปกติ");
       } else {
         logs.push({ text: "PING " + host + " (203.0.113.10): 56 data bytes", kind: "info" });
         logs.push({ text: "Request timeout for icmp_seq 1 (Proxy-1 หยุดทำงาน ไม่มี Failover)", kind: "err" });
         logs.push({ text: "2 packets transmitted, 0 received, 100% packet loss", kind: "err" });
         pushPingTrace(host, "203.0.113.10", false);
         triggerImpactFx("SPOF Blackout", "proxy-1");
-        TOPO.animatePacket(svgEl, model, ["client", "dns", "proxy-1"], "error", capEl, "Proxy-1 ดับและไม่มี Failover");
+        TOPO.animatePacket(svgEl, model, ["client", "vip", "proxy-1"], "error", capEl, "Proxy-1 ดับและไม่มี Failover");
       }
       saveState();
       renderStagePage();
@@ -4616,16 +4792,16 @@
       card.className = "ctrl-card";
       card.innerHTML =
         '<div class="ctrl-row">' +
-        '<span class="ctrl-label">สถานะปัจจุบัน: <code>10.0.1.11:3000</code> เปิดโล่ง (DNS only / ยังไม่มี Reverse Proxy บังหน้า)</span>' +
+        '<span class="ctrl-label">สถานะปัจจุบัน: <code>203.0.113.11:3000</code> เปิดโล่ง (DNS only / จำลองตัด Proxy-1 ออก)</span>' +
         '<button type="button" class="btn btn-sm btn-danger" id="s3-direct-attack">' +
-        (done3["obj-3-expose"] ? "ยิงตรงเข้า IP หลังบ้านอีกครั้ง" : "ยิงตรงเข้า IP หลังบ้าน (10.0.1.11:3000)") +
+        (done3["obj-3-expose"] ? "ยิงตรงเข้า Public IP อีกครั้ง" : "ยิงตรงเข้า IP เป้าหมาย (203.0.113.11:3000)") +
         "</button>" +
         "</div>";
       body.appendChild(card);
 
       card.querySelector("#s3-direct-attack").addEventListener("click", function () {
         s3.directAttackExposed = true;
-        unlockCrash("crash-exposed", "บอทยิงตรงเข้า 10.0.1.11:3000 เพราะยังไม่มี Reverse Proxy กั้น");
+        unlockCrash("crash-exposed", "บอทยิงตรงเข้า 203.0.113.11:3000 เพราะยังไม่มี Reverse Proxy กั้น");
         markObjective("stage-3", "obj-3-expose");
         triggerImpactFx("503 Origin โดนยิงตรง", "main-web");
         saveState();

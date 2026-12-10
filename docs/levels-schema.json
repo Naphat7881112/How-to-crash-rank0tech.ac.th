@@ -270,6 +270,10 @@
           }
         }
       }
+    },
+    "incidents": {
+      "type": "array",
+      "minItems": 1
     }
   },
   "$defs": {
@@ -277,7 +281,10 @@
       "type": "string",
       "enum": [
         "client",
+        "bot",
+        "fwd",
         "dns",
+        "broken-ip",
         "proxy-1",
         "proxy-2",
         "vip",
@@ -707,6 +714,12 @@
               "type": "boolean"
             },
             "failoverEnabled": {
+              "type": "boolean"
+            },
+            "dnsIp": {
+              "type": "string"
+            },
+            "mainWebOnline": {
               "type": "boolean"
             }
           }

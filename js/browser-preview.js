@@ -153,7 +153,7 @@
     if (stageId === "stage-2") {
       var s2 = sd.s2 || {};
       var mainUp = s2.mainWebOnline !== false;
-      if (path === "/old-service" || (!mainUp && path !== "/secret-page")) {
+      if (path === "/old-service" || !mainUp) {
         return {
           statusCode: 502,
           statusLabel: "502 Bad Gateway",
@@ -202,14 +202,14 @@
         return {
           statusCode: 503,
           statusLabel: "503 Origin Flooded",
-          url: "http://10.0.1.11:3000" + path,
+          url: "http://203.0.113.11:3000" + path,
           uptimePct: 22,
           affectedStudents: 11100,
           outcome: "overload",
-          servedBy: "10.0.1.11:3000 (เปิดโล่ง)",
+          servedBy: "203.0.113.11:3000 (เปิดโล่ง)",
           cacheStatus: "NONE",
           failReason: "บอทยิงตรงเข้าพอร์ต 3000 ของแอปหลังบ้านเพราะยังไม่มี Reverse Proxy กั้นหน้า",
-          logLine: "DIRECT 10.0.1.11:3000 -> 503 Origin Flooded"
+          logLine: "DIRECT 203.0.113.11:3000 -> 503 Origin Flooded"
         };
       }
       if (!hasReverse) {
@@ -220,9 +220,9 @@
           uptimePct: 76,
           affectedStudents: 2800,
           outcome: "warn_ok",
-          servedBy: "10.0.1.11:3000 (ไม่มีด่านหน้า)",
+          servedBy: "203.0.113.11:3000 (ไม่มีด่านหน้า)",
           cacheStatus: "NONE",
-          failReason: "IP หลังบ้านถูกเปิดเผยสู่สาธารณะ เสี่ยงต่อการยิงตรงเข้าพอร์ต 3000",
+          failReason: "IP สาธารณะของ Origin ถูกเปิดโล่งสู่ภายนอก เสี่ยงต่อการยิงตรงเข้าพอร์ต 3000",
           logLine: "GET " + path + " -> Direct Origin (Unprotected)"
         };
       }
@@ -984,7 +984,7 @@
 
   function renderPortalHome(showExposedWarn) {
     var warnHtml = showExposedWarn
-      ? '<div class="sim-warn-banner">คำเตือนโครงสร้าง: ขณะนี้พอร์ต 10.0.1.11:3000 เปิดโล่งสู่ภายนอก ยังไม่มี Reverse Proxy กั้นหน้า</div>'
+      ? '<div class="sim-warn-banner">คำเตือนโครงสร้าง: ขณะนี้พอร์ต 203.0.113.11:3000 เปิดโล่งสู่ภายนอก ยังไม่มี Reverse Proxy กั้นหน้า</div>'
       : "";
 
     return (

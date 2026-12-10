@@ -130,12 +130,15 @@
   }
 
   function computeNodeSize(node) {
-    var titleW = estimateTextWidth(node.label || "", 12.5) + 46;
-    var subW = estimateTextWidth(node.sub || "", 11.2) + 28;
-    var tagW = node.clickable ? 56 : 0;
-    var computedW = Math.max(152, titleW, subW, tagW);
-    var w = Math.min(220, node.w ? Math.max(node.w, computedW) : computedW);
-    var h = typeof node.bar === "number" ? 72 : (node.clickable ? 66 : 58);
+    var compact = node.compact === true;
+    var titleW = estimateTextWidth(node.label || "", compact ? 11.8 : 12.5) + (compact ? 34 : 46);
+    var subW = estimateTextWidth(node.sub || "", compact ? 10.4 : 11.2) + (compact ? 22 : 28);
+    var tagW = node.clickable ? (compact ? 48 : 56) : 0;
+    var minW = compact ? 118 : 152;
+    var maxW = typeof node.maxW === "number" ? node.maxW : 220;
+    var computedW = Math.max(minW, titleW, subW, tagW);
+    var w = Math.min(maxW, node.w ? Math.max(node.w, computedW) : computedW);
+    var h = typeof node.bar === "number" ? 72 : (node.clickable ? (compact ? 62 : 66) : (compact ? 54 : 58));
     return { w: w, h: h };
   }
 
@@ -252,8 +255,43 @@
 
   function edgeLineOffsetFor(slotIdx, totalInGroup) {
     if (totalInGroup <= 1) return 0;
-    if (totalInGroup === 2) return slotIdx === 0 ? -6.5 : 6.5;
+    if (totalInGroup === 2) return slotIdx === 0 ? -8 : 8;
     return (slotIdx - (totalInGroup - 1) / 2) * 8;
+  }
+
+  function segmentIntersectsRect(x1, y1, x2, y2, rect, pad) {
+    var p = pad || 0;
+    var left = rect.left - p;
+    var right = rect.right + p;
+    var top = rect.top - p;
+    var bottom = rect.bottom + p;
+    var dx = x2 - x1;
+    var dy = y2 - y1;
+    var t0 = 0;
+    var t1 = 1;
+    var checks = [
+      [-dx, x1 - left],
+      [dx, right - x1],
+      [-dy, y1 - top],
+      [dy, bottom - y1]
+    ];
+    for (var i = 0; i < 4; i++) {
+      var pVal = checks[i][0];
+      var qVal = checks[i][1];
+      if (Math.abs(pVal) < 1e-6) {
+        if (qVal < 0) return false;
+      } else {
+        var r = qVal / pVal;
+        if (pVal < 0) {
+          if (r > t1) return false;
+          if (r > t0) t0 = r;
+        } else {
+          if (r < t0) return false;
+          if (r < t1) t1 = r;
+        }
+      }
+    }
+    return t0 <= t1;
   }
 
   function strokeForStatus(status) {
@@ -383,6 +421,8 @@
     // Layer 2: Edge paths with trimmed boundaries & directional arrowheads
     var edgeLayer = el("g", { id: "edge-layer" });
     var edgeMeta = [];
+    var renderedSegments = [];
+    var segCounter = 0;
     Object.keys(edgeGroups).forEach(function (pairKey) {
       var items = edgeGroups[pairKey];
       items.forEach(function (item, slotIdx) {
@@ -402,10 +442,10 @@
         var nx = unx * lineOff;
         var ny = uny * lineOff;
 
-        var sOx = clamp(a.x + nx, a.x - a.halfW + 6, a.x + a.halfW - 6);
-        var sOy = clamp(a.y + ny, a.y - a.halfH + 6, a.y + a.halfH - 6);
-        var eOx = clamp(b.x + nx, b.x - b.halfW + 6, b.x + b.halfW - 6);
-        var eOy = clamp(b.y + ny, b.y - b.halfH + 6, b.y + b.halfH - 6);
+        var sOx = clamp(a.x + nx, a.x - a.halfW + 3, a.x + a.halfW - 3);
+        var sOy = clamp(a.y + ny, a.y - a.halfH + 3, a.y + a.halfH - 3);
+        var eOx = clamp(b.x + nx, b.x - b.halfW + 3, b.x + b.halfW - 3);
+        var eOy = clamp(b.y + ny, b.y - b.halfH + 3, b.y + b.halfH - 3);
 
         var segDx = eOx - sOx;
         var segDy = eOy - sOy;
@@ -453,6 +493,9 @@
         }
         edgeLayer.appendChild(line);
 
+        var segIdx = segCounter++;
+        renderedSegments.push({ segIndex: segIdx, x1: x1, y1: y1, x2: x2, y2: y2 });
+
         if (edge.label) {
           edgeMeta.push({
             a: a,
@@ -462,6 +505,7 @@
             label: edge.label,
             stepNum: edge.stepNum,
             status: edge.status,
+            segIndex: segIdx,
             slotIdx: slotIdx,
             totalInGroup: items.length,
             preferredDy: labelOffsetFor(slotIdx, items.length, edge.labelDy),
@@ -675,20 +719,24 @@
       var maxBottom = Math.max(meta.a.y + meta.a.halfH, meta.b.y + meta.b.halfH);
       var dyCandidates = [
         meta.preferredDy,
-        -14,
-        16,
+        -16,
+        18,
         -28,
         30,
+        -40,
+        42,
         minTop - 15 - baseY,
         maxBottom + 15 - baseY,
-        -44,
-        46
+        -54,
+        56
       ];
-      var dxOffsets = [0, -18, 18, -36, 36];
+      var dxOffsets = [0, -18, 18, -36, 36, -54, 54];
 
       var chosenX = baseX;
       var chosenY = clamp(baseY + meta.preferredDy, 8 + pillH / 2, 352 - pillH / 2);
       var foundClear = false;
+      var fallbackCandidate = null;
+      var bestOtherHits = Infinity;
 
       for (var dxi = 0; dxi < dxOffsets.length && !foundClear; dxi++) {
         var cx = clamp(baseX + dxOffsets[dxi], 6 + pillW / 2, 754 - pillW / 2);
@@ -708,12 +756,30 @@
             return rectsOverlap(rect, pr, 3);
           });
           if (!hitsNode && !hitsPill) {
-            chosenX = cx;
-            chosenY = candY;
-            foundClear = true;
-            break;
+            var otherHits = 0;
+            for (var si = 0; si < renderedSegments.length; si++) {
+              var seg = renderedSegments[si];
+              if (seg.segIndex === meta.segIndex) continue;
+              if (segmentIntersectsRect(seg.x1, seg.y1, seg.x2, seg.y2, rect, 2)) {
+                otherHits += 1;
+              }
+            }
+            if (otherHits < bestOtherHits) {
+              bestOtherHits = otherHits;
+              fallbackCandidate = { x: cx, y: candY };
+            }
+            if (otherHits === 0) {
+              chosenX = cx;
+              chosenY = candY;
+              foundClear = true;
+              break;
+            }
           }
         }
+      }
+      if (!foundClear && fallbackCandidate) {
+        chosenX = fallbackCandidate.x;
+        chosenY = fallbackCandidate.y;
       }
 
       placedPills.push({

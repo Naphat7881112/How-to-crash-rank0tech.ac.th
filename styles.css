@@ -347,6 +347,7 @@ pre,
 
 /* XP Progression HUD */
 .xp-pill {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -356,6 +357,7 @@ pre,
   color: var(--ink);
   border: 1.5px solid #f7f2e8;
   font-size: 11.5px;
+  cursor: default;
 }
 
 .xp-rank {
@@ -384,6 +386,97 @@ pre,
   height: 100%;
   background: var(--vermilion);
   transition: width 260ms var(--ease);
+}
+
+.xp-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 256px;
+  max-width: calc(100vw - 24px);
+  padding: 10px 12px;
+  border-radius: var(--radius-panel);
+  border: 1.5px solid var(--ink);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-md);
+  z-index: 60;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity 140ms var(--ease), transform 140ms var(--ease), visibility 140ms var(--ease);
+}
+
+.xp-pill:hover .xp-popover,
+.xp-pill:focus-visible .xp-popover,
+.xp-pill:focus-within .xp-popover {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+.xp-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.xp-pop-level {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.xp-pop-pct {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--vermilion);
+}
+
+.xp-pop-note {
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-3);
+}
+
+.xp-pop-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  border: 1px solid var(--ink);
+  background: #f2ede3;
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+
+.xp-pop-fill {
+  display: block;
+  width: 0%;
+  height: 100%;
+  background: var(--vermilion);
+  transition: width 260ms var(--ease);
+}
+
+.xp-pop-meta {
+  margin: 0 0 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.xp-pop-rates {
+  margin: 0;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(20, 20, 20, 0.22);
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--ink-3);
 }
 
 /* Editorial Buttons */
@@ -3545,6 +3638,11 @@ pre,
 
   .topbar-menu-popover {
     width: min(290px, calc(100vw - 24px));
+  }
+
+  .xp-popover {
+    left: 0;
+    right: auto;
   }
 
   .app-shell {
