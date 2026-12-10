@@ -10,6 +10,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Google+Sans:ital,opsz,wght@0,17..18,400..700;1,17..18,400..700&amp;family=IBM+Plex+Sans+Thai:wght@100;200;300;400;500;600;700&amp;display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
   <script defer src="js/data.js"></script>
+  <script defer src="js/i18n-data-en.js"></script>
+  <script defer src="js/i18n-ui-en.js"></script>
+  <script defer src="js/i18n.js"></script>
   <script defer src="js/sound.js"></script>
   <script defer src="js/topology.js"></script>
   <script defer src="js/browser-preview.js"></script>
@@ -43,6 +46,10 @@
           <p class="xp-pop-meta tabular" id="hud-xp-pop-meta">0 / 200 XP · อีก 200 XP เลื่อนเป็น DNS Explorer</p>
           <p class="xp-pop-rates">ภารกิจ +30 · เว็บล่ม +45 · Quiz +20 · ผ่านด่าน +60 · เคสปริศนา +120</p>
         </div>
+      </div>
+      <div class="lang-switch" id="lang-switch" role="group" aria-label="Language">
+        <button type="button" class="lang-btn is-active" id="btn-lang-th" data-lang="th" aria-pressed="true">TH</button>
+        <button type="button" class="lang-btn" id="btn-lang-en" data-lang="en" aria-pressed="false">EN</button>
       </div>
       <div class="topbar-menu-wrap" id="topbar-menu-wrap">
         <button type="button" class="btn btn-menu-trigger btn-sm" id="btn-topbar-menu" aria-haspopup="true" aria-expanded="false" aria-controls="topbar-menu-popover">
@@ -79,16 +86,16 @@
     <section id="view-landing" class="view-section">
       <div class="hero-card">
         <div class="hero-eyebrow">มหาวิทยาลัยเทคโนโลยีอันดับ 0 ของประเทศไทย · Offline Lab</div>
-        <h1>ลองทำให้เว็บมหาลัยล่ม แล้วไปแก้ระบบในเคสปริศนา</h1>
+        <h1>How to crash rank0tech.ac.th</h1>
         <p class="hero-lead">
-          แยก 2 โหมดชัดเจน: <strong>แคมเปญหลัก (ด่าน 0–6)</strong> พังระบบให้ดูอาการ Error ทั้ง 8 แบบบน <code>rank0tech.ac.th</code> ส่วน <strong>โหมดเคสปริศนา (5 คดี)</strong> รับบท SRE แก้ระบบจริงให้กลับมาใช้งานได้
+          รับบทเป็นผู้พังระบบเพื่อดูอาการ Error ทั้ง 8 บน <code>rank0tech.ac.th</code> พร้อมรับบทเป็น Site Reliability Engineer เพื่อสืบระบบและแก้ให้ใช้งานได้อีกครั้ง
         </p>
 
         <div class="hero-grid">
           <div class="hero-stat-box">
             <span class="hero-stat-num">01</span>
             <span class="stat-label">7 ด่านทดลอง (0–6)</span>
-            <span class="stat-value">พังระบบเพื่อเรียนรู้: DNS, HTTP, Proxy, Nginx, LB &amp; SPOF</span>
+            <span class="stat-value">พังระบบเพื่อรู้จักกับ DNS, HTTP, Proxy, Nginx, LB และ SPOF</span>
           </div>
           <div class="hero-stat-box">
             <span class="hero-stat-num">02</span>
@@ -509,9 +516,7 @@
     <section id="view-crisis" class="view-section" hidden>
       <div class="crisis-head-bar">
         <div>
-          <span class="hero-kicker">Registration Day Survival (90 วินาที)</span>
-          <h2 class="crisis-title">ประคอง reg.rank0tech.ac.th รับศึกวันลงทะเบียน 09:00 น.</h2>
-          <p class="crisis-sub">โหมดท้าทายอิสระ ไม่ส่งผลต่อ XP หลัก บริหารเครดิต 120 หน่วยและรับมือเหตุการณ์ป่วนคลัสเตอร์</p>
+          <h2 class="crisis-title">วันลงทะเบียน sinfo.rank0tech.ac.th (90 วิ)</h2>
         </div>
         <div class="crisis-head-actions">
           <button type="button" class="btn btn-ghost btn-sm" id="btn-crisis-guide" aria-expanded="false" aria-controls="crisis-guide-card">ดูกติกา</button>
@@ -530,8 +535,8 @@
         </div>
         <div class="crisis-hud-card">
           <span class="crisis-hud-label">เครดิตคงเหลือ</span>
-          <strong class="crisis-hud-value" id="crisis-credits">120</strong>
-          <span class="crisis-hud-note">+3 ทุก 5 วิ เมื่อ Uptime >= 50%</span>
+          <strong class="crisis-hud-value" id="crisis-credits">55</strong>
+          <span class="crisis-hud-note">+10 ทุก 3 วิ (100%) · +6 (50–99%) · ฉุกเฉิน +4</span>
         </div>
         <div class="crisis-hud-card">
           <span class="crisis-hud-label">Uptime เฉลี่ย</span>
@@ -547,12 +552,24 @@
 
       <div id="crisis-result-banner" class="notice-banner crisis-result-banner" hidden aria-live="polite"></div>
 
+      <div id="crisis-alert-popup" class="crisis-alert-popup" hidden role="alert" aria-live="assertive">
+        <div class="crisis-alert-body">
+          <div class="crisis-alert-meta">
+            <span class="crisis-alert-badge" id="crisis-alert-badge">แจ้งเตือนเหตุฉุกเฉิน</span>
+            <span class="crisis-alert-time tabular" id="crisis-alert-time">08:59:10</span>
+          </div>
+          <strong class="crisis-alert-title" id="crisis-alert-title"></strong>
+          <span class="crisis-alert-detail" id="crisis-alert-detail"></span>
+        </div>
+        <button type="button" class="crisis-alert-close" id="btn-crisis-alert-close" aria-label="ปิดการแจ้งเตือน">&times;</button>
+      </div>
+
       <div class="split-layout crisis-split">
         <aside class="panel panel-left">
           <div class="stage-visual-head">
             <div class="stage-visual-titles">
-              <h3 class="stage-main-title">คลัสเตอร์ reg.rank0tech.ac.th</h3>
-              <span class="panel-title-eyebrow">คลิก Proxy-1 หรือ web-1..4 เพื่อจำลองการดับ/เปิดโหนด</span>
+              <h3 class="stage-main-title">คลัสเตอร์ sinfo.rank0tech.ac.th</h3>
+              <span class="panel-title-eyebrow">คลิกโหนดดับเพื่อรีสตาร์ท · คลิกโหนดเปิดเพื่อจำลองดับ</span>
             </div>
           </div>
           <div class="svg-frame" id="crisis-svg-frame">
@@ -565,42 +582,50 @@
           </div>
           <div id="crisis-telemetry-strip" class="telemetry-strip"></div>
           <div id="crisis-status-banner" class="crisis-status-note"></div>
-          <div class="crisis-timeline-wrap">
-            <div class="crisis-timeline-head">ลำดับเหตุการณ์ที่จะเกิดขึ้น (90 วินาที)</div>
-            <div id="crisis-timeline-mount" class="crisis-timeline-grid"></div>
-          </div>
-          <div id="crisis-metrics-mount" class="crisis-metrics-box"></div>
+          <details class="crisis-collapse" id="crisis-metrics-details">
+            <summary class="crisis-collapse-summary">
+              <span>กราฟสด (RPS / Error Rate)</span>
+              <span class="crisis-collapse-hint">คลิกเพื่อแสดง</span>
+            </summary>
+            <div class="crisis-collapse-body">
+              <div id="crisis-metrics-mount" class="crisis-metrics-box"></div>
+            </div>
+          </details>
         </aside>
 
         <section class="panel panel-right">
           <div class="crisis-section">
             <div class="crisis-sec-head">
               <h3 class="crisis-sec-title">ปุ่มกู้ชีพฉุกเฉิน</h3>
-              <span class="crisis-sec-hint">ฟรี ไม่เสียเครดิต</span>
+              <span class="crisis-sec-hint">เสียเครดิต + คูลดาวน์ 4–5 วิ</span>
             </div>
             <div id="crisis-actions-mount" class="crisis-actions-row"></div>
           </div>
           <div class="crisis-section">
             <div class="crisis-sec-head">
               <h3 class="crisis-sec-title">อัปเกรดสถาปัตยกรรม</h3>
-              <span class="crisis-sec-hint">ซื้อเตรียมก่อนเริ่มได้</span>
+              <span class="crisis-sec-hint">งบเริ่มต้นจำกัด · ห้ามซื้อหรือซ่อมขณะพักเวลา</span>
             </div>
             <div id="crisis-upgrades-mount" class="crisis-upgrades-grid"></div>
           </div>
-          <div class="crisis-section">
-            <div class="crisis-sec-head">
-              <h3 class="crisis-sec-title">ที่นั่งรายวิชา reg.rank0tech.ac.th</h3>
-              <span class="crisis-sec-hint">อัปเดตสดเมื่อเว็บตอบ 200</span>
+          <details class="crisis-collapse" id="crisis-courses-details">
+            <summary class="crisis-collapse-summary">
+              <span>ที่นั่งรายวิชา sinfo.rank0tech.ac.th</span>
+              <span class="crisis-collapse-hint">5 วิชา</span>
+            </summary>
+            <div class="crisis-collapse-body">
+              <div id="crisis-courses-mount"></div>
             </div>
-            <div id="crisis-courses-mount"></div>
-          </div>
-          <div class="crisis-section">
-            <div class="crisis-sec-head">
-              <h3 class="crisis-sec-title">บันทึกเหตุการณ์สด</h3>
-              <span class="crisis-sec-hint">ล่าสุดอยู่บนสุด</span>
+          </details>
+          <details class="crisis-collapse" id="crisis-log-details">
+            <summary class="crisis-collapse-summary">
+              <span>บันทึกเหตุการณ์สด</span>
+              <span class="crisis-collapse-hint" id="crisis-log-count">1 รายการ</span>
+            </summary>
+            <div class="crisis-collapse-body">
+              <div id="crisis-log-mount" class="crisis-log-list"></div>
             </div>
-            <div id="crisis-log-mount" class="crisis-log-list"></div>
-          </div>
+          </details>
         </section>
       </div>
     </section>
@@ -613,25 +638,25 @@
         <div>
           <span class="hero-kicker">Registration Day Survival</span>
           <h3 id="crisis-guide-title">วิธีเล่นและกติกาโหมดวันลงทะเบียน (90 วินาที)</h3>
-          <p class="crisis-sub">เป้าหมาย: รักษา Uptime เฉลี่ยของ reg.rank0tech.ac.th ให้สูงที่สุดตั้งแต่ 08:59:00 ถึง 09:00:30</p>
+          <p class="crisis-sub">เป้าหมาย: รักษา Uptime เฉลี่ยของ sinfo.rank0tech.ac.th ให้สูงที่สุดตั้งแต่ 08:59:00 ถึง 09:00:30</p>
         </div>
         <button type="button" class="modal-close-btn" id="btn-crisis-guide-close" aria-label="ปิดหน้าต่างกติกา">&times;</button>
       </div>
       <div class="crisis-guide-steps">
         <div class="crisis-guide-step">
-          <strong>1. เตรียมระบบก่อนกดเริ่ม</strong>
-          <span>เริ่มเกมโหลด 8 req/s จะเทลง web-1 เครื่องเดียว (รับได้ 4 req/s จึงขึ้น 503) กดซื้ออัปเกรดด้วยเครดิต 120 หน่วยเตรียมไว้ก่อนกดเริ่มได้เลย แนะนำเปิด Round Robin ก่อน</span>
+          <strong>1. งบเริ่มต้นจำกัด (55 เครดิต)</strong>
+          <span>เริ่มเกมโหลด 8 req/s จะลง web-1 เครื่องเดียว (รับได้ 4 req/s จึงขึ้น 503) งบเริ่มต้น 55 เครดิตไม่สามารถซื้อครบทุกอย่างก่อนเริ่มได้ ต้องเลือกเปิด Round Robin ก่อนแล้วค่อยอัปเกรดเพิ่มระหว่างแข่ง</span>
         </div>
         <div class="crisis-guide-step">
-          <strong>2. คุมเครดิตและจับคู่ให้ถูก</strong>
-          <span>ได้เพิ่ม +3 เครดิตทุก 5 วินาทีเมื่อ Uptime อย่างน้อย 50% อัปเกรดที่ซื้อแล้วคลิกสลับเปิดหรือปิดได้ และต้องเปิด X-Forwarded-For คู่กับ Rate Limiting เพื่อกัน 429 Self-Ban</span>
+          <strong>2. รักษา Uptime เพื่อปั่นเครดิต</strong>
+          <span>ได้ +10 เครดิตทุก 3 วินาทีเมื่อ Uptime 100% (+6 เมื่อ 50–99% และงบฉุกเฉิน +4 หากเหลือต่ำกว่า 12) ต้องเปิด X-Forwarded-For คู่กับ Rate Limiting เพื่อกัน 429 Self-Ban และไม่สามารถซื้อหรือซ่อมขณะพักเวลาได้</span>
         </div>
         <div class="crisis-guide-step">
-          <strong>3. กดกู้ชีพเมื่อเกิดเหตุฉุกเฉิน</strong>
-          <span>ระหว่างทางจะมีเหตุขัดข้อง 5 ช่วงตามแถบเวลา ปุ่มกู้ชีพฝั่งขวาใช้งานฟรีและจะเปลี่ยนเป็นสีแดงเมื่อต้องกดทันที และคลิกโหนดบนแผนผังเพื่อจำลองการดับหรือเปิดเองได้</span>
+          <strong>3. รับมือเหตุซ้อน + ป๊อปอัปเตือน</strong>
+          <span>เหตุขัดข้องจะโหมเข้ามาแบบไม่บอกล่วงหน้า ทั้ง web-* ดับ, DNS ชี้ผิด .99, บอทถล่มและกลายพันธุ์, TLS 526, nginx.conf พัง 502 และ Proxy-1 ล่ม พร้อมป๊อปอัปและเสียงเตือน ปุ่มกู้ชีพเสียเครดิตและมีคูลดาวน์ 4–5 วินาที</span>
         </div>
       </div>
-      <div class="crisis-grade-bar">เกณฑ์เกรด (Uptime เฉลี่ย): S >= 92% · A >= 80% · B >= 65% · C &lt; 65% · แยกสถิติอิสระ ไม่กระทบ XP หลัก</div>
+      <div class="crisis-grade-bar">เกณฑ์เกรด (Uptime เฉลี่ย): S >= 88% · A >= 75% · B >= 60% · C &lt; 60% · แยกสถิติอิสระ ไม่กระทบ XP หลัก</div>
       <div class="modal-actions">
         <button type="button" class="btn btn-primary btn-sm" id="btn-crisis-guide-ok">เข้าใจแล้ว เตรียมจัดระบบ</button>
       </div>

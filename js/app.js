@@ -5,6 +5,14 @@
   var TOPO = global.TopologyRenderer;
   var BROWSER = global.BrowserPreview;
   var FEAT = global.GameFeatures || null;
+  var I18N = global.I18N || {
+    getLang: function () { return "th"; },
+    isEn: function () { return false; },
+    setLang: function (l) { return l === "en" ? "en" : "th"; },
+    tr: function (s) { return s; },
+    applyDom: function () {},
+    startObserver: function () {}
+  };
   var SOUND = global.SoundEngine || {
     setEnabled: function () {},
     isEnabled: function () { return false; },
@@ -16,14 +24,15 @@
     playBadge: function () {},
     playQuizRight: function () {},
     playQuizWrong: function () {},
-    playStageClear: function () {}
+    playStageClear: function () {},
+    playCrisisAlert: function () {}
   };
 
   var STORAGE_KEY = "how_to_crash_uni_v31";
   var ALLOWED_HOSTS = [
     "rank0tech.ac.th",
     "library.rank0tech.ac.th",
-    "reg.rank0tech.ac.th",
+    "sinfo.rank0tech.ac.th",
     "api.rank0tech.ac.th",
     "203.0.113.10"
   ];
@@ -50,6 +59,7 @@
   var xrayAutoId = null;
   var crisisState = null;
   var crisisIntervalId = null;
+  var crisisAlertTimerId = null;
   var crisisGuideOpen = false;
   var s0TourIdx = 0;
   var s0TourSpotlightOn = false;
@@ -75,7 +85,7 @@
       shortLabel: "เว็บจำลอง",
       title: "2. มินิเบราว์เซอร์ (เว็บจำลอง)",
       where: "แท็บแรกใต้แผนผังฝั่งซ้าย",
-      desc: "จำลองการเปิดหน้า rank0tech.ac.th, library หรือ reg พร้อมรหัสตอบกลับจริง เช่น 200 OK, 404, 502, 503 หรือ Timeout",
+      desc: "จำลองการเปิดหน้า rank0tech.ac.th, library หรือ sinfo พร้อมรหัสตอบกลับจริง เช่น 200 OK, 404, 502, 503 หรือ Timeout",
       when: "ใช้ทดสอบผลลัพธ์จากฝั่งผู้ใช้จริงหลังแก้ค่าหรือกดทำให้ระบบพัง พร้อมปุ่มขยายเว็บ",
       targetId: "tab-monitor-browser",
       monitorTab: "browser"
@@ -156,7 +166,7 @@
       return base ? base.replace(/\s+$/, "") + ";" : ";";
     }
     if (kind === "path" || tok.charAt(0) === "/") {
-      if (/(?:(?:library|reg|api)\.)?rank0tech\.ac\.th\/?$/i.test(base) || /203\.0\.113\.\d+\/?$/i.test(base)) {
+      if (/(?:(?:library|sinfo|api)\.)?rank0tech\.ac\.th\/?$/i.test(base) || /203\.0\.113\.\d+\/?$/i.test(base)) {
         return base.replace(/\/$/, "") + tok;
       }
       return base ? base + " " + tok : tok;
@@ -167,7 +177,7 @@
   function popLastTerminalToken(currentValue) {
     var trimmed = String(currentValue || "").trim();
     if (!trimmed) return "";
-    var hostPathMatch = /^(.*(?:https?:\/\/)?(?:(?:library|reg|api)\.)?rank0tech\.ac\.th|.*(?:https?:\/\/)?203\.0\.113\.\d+)(\/[^\s]+)$/i.exec(trimmed);
+    var hostPathMatch = /^(.*(?:https?:\/\/)?(?:(?:library|sinfo|api)\.)?rank0tech\.ac\.th|.*(?:https?:\/\/)?203\.0\.113\.\d+)(\/[^\s]+)$/i.exec(trimmed);
     if (hostPathMatch) {
       return hostPathMatch[1];
     }
@@ -193,7 +203,7 @@
       "}",
       "",
       "server {",
-      "  server_name reg.rank0tech.ac.th;",
+      "  server_name sinfo.rank0tech.ac.th;",
       "  location / { proxy_pass http://" + (regUpstream || "offline-node:9999") + "; }",
       "}"
     ].join("\n");
@@ -205,7 +215,7 @@
     return [
       { id: "rec-root", type: "A", name: "@", content: rootIp || "203.0.113.10", proxied: rootProxied !== false, ttl: "Auto" },
       { id: "rec-lib", type: "A", name: "library", content: "203.0.113.10", proxied: true, ttl: "Auto" },
-      { id: "rec-reg", type: "A", name: "reg", content: "203.0.113.10", proxied: true, ttl: "Auto" },
+      { id: "rec-reg", type: "A", name: "sinfo", content: "203.0.113.10", proxied: true, ttl: "Auto" },
       { id: "rec-api", type: "A", name: "api", content: "203.0.113.10", proxied: true, ttl: "Auto" }
     ];
   }
@@ -537,7 +547,7 @@
           var cleanContent = String(ui.draftContent || "").trim();
 
           if (cleanName !== "@" && !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(cleanName)) {
-            ui.errorMsg = "Name ไม่ถูกต้อง ระบุ @ สำหรับโดเมนหลัก หรือชื่อซับโดเมน เช่น library, reg, portal";
+            ui.errorMsg = "Name ไม่ถูกต้อง ระบุ @ สำหรับโดเมนหลัก หรือชื่อซับโดเมน เช่น library, sinfo, portal";
             SOUND.playQuizWrong();
             if (typeof opts.onRerender === "function") opts.onRerender();
             return;
@@ -679,7 +689,7 @@
       });
     }
 
-    var requiredHosts = ["rank0tech.ac.th", "library.rank0tech.ac.th", "reg.rank0tech.ac.th"];
+    var requiredHosts = ["rank0tech.ac.th", "library.rank0tech.ac.th", "sinfo.rank0tech.ac.th"];
     for (var h = 0; h < requiredHosts.length; h++) {
       var hostKey = requiredHosts[h];
       if (!hostMap[hostKey]) {
@@ -693,7 +703,7 @@
 
     return {
       library: hostMap["library.rank0tech.ac.th"],
-      register: hostMap["reg.rank0tech.ac.th"]
+      register: hostMap["sinfo.rank0tech.ac.th"]
     };
   }
 
@@ -717,7 +727,7 @@
     var text = String(rawText || "");
     var out = { xffEnabled: false, hasGzip: false, gzipEnabled: false };
     var hasMultiHost =
-      /server_name\s+(?:library|reg)\.rank0tech\.ac\.th\b/i.test(text) ||
+      /server_name\s+(?:library|sinfo)\.rank0tech\.ac\.th\b/i.test(text) ||
       (text.match(/\bserver\s*\{/gi) || []).length >= 2;
     if (hasMultiHost) {
       var routeRes = parseNginxConfig(text);
@@ -884,6 +894,7 @@
       capstoneStatus: "pending",
       soundEnabled: true,
       xp: 0,
+      lang: I18N.getLang(),
       awardedXpKeys: {},
       lastRankIndex: 0,
       crisisBest: null,
@@ -986,7 +997,7 @@
     } else if (incDef.id === "inc-2") {
       var r2 = incState.routes || {};
       if (r2.library !== "library-svc:4000") missing.push("แก้ server_name library.rank0tech.ac.th ให้ชี้ library-svc:4000");
-      if (r2.register !== "register-svc:5000") missing.push("แก้ server_name reg.rank0tech.ac.th ให้ชี้ register-svc:5000");
+      if (r2.register !== "register-svc:5000") missing.push("แก้ server_name sinfo.rank0tech.ac.th ให้ชี้ register-svc:5000");
     } else if (incDef.id === "inc-3") {
       if (!incState.rateLimitEnabled) missing.push("คงการเปิด Rate Limiting เพื่อป้องกันบอท");
       if (!incState.xffEnabled) missing.push("เพิ่ม X-Forwarded-For ใน nginx.conf เพื่อปลดแบน 429");
@@ -1060,7 +1071,7 @@
         merged.browserHost = "library.rank0tech.ac.th";
         merged.browserPath = "/";
       } else if (merged.browserPath === "/register") {
-        merged.browserHost = "reg.rank0tech.ac.th";
+        merged.browserHost = "sinfo.rank0tech.ac.th";
         merged.browserPath = "/";
       } else if (merged.browserPath === "/api") {
         merged.browserHost = "api.rank0tech.ac.th";
@@ -1377,6 +1388,49 @@
     SOUND.setEnabled(on);
     if (btn) btn.setAttribute("aria-pressed", String(on));
     if (lbl) lbl.textContent = on ? "เสียง: เปิด" : "เสียง: ปิด";
+  }
+
+  function renderLangToggle() {
+    var lang = I18N.getLang();
+    var thBtn = byId("btn-lang-th");
+    var enBtn = byId("btn-lang-en");
+    if (thBtn) {
+      thBtn.classList.toggle("is-active", lang === "th");
+      thBtn.setAttribute("aria-pressed", String(lang === "th"));
+    }
+    if (enBtn) {
+      enBtn.classList.toggle("is-active", lang === "en");
+      enBtn.setAttribute("aria-pressed", String(lang === "en"));
+    }
+  }
+
+  function switchLanguage(nextLang) {
+    var active = I18N.setLang(nextLang);
+    state.lang = active;
+    saveState();
+    renderLangToggle();
+    renderStepper();
+    renderXpHud();
+    renderSoundToggle();
+    updateTopbarLogbookCount();
+
+    var glDrawer = byId("glossary-drawer");
+    if (glDrawer && !glDrawer.hidden) renderGlossary();
+    var lbDrawer = byId("logbook-drawer");
+    if (lbDrawer && !lbDrawer.hidden) renderLogbook();
+
+    if (state.view === "landing") renderLanding();
+    else if (state.view === "map") renderCampaignMap();
+    else if (state.view === "pretest") renderPreTest();
+    else if (state.view === "stage") renderStageShell();
+    else if (state.view === "summary") renderSummary();
+    else if (state.view === "sandbox") renderSandbox();
+    else if (state.view === "incidents") renderIncidentsView();
+    else if (state.view === "crisis") renderCrisisView();
+
+    if (global.document && global.document.body) {
+      I18N.applyDom(global.document.body);
+    }
   }
 
   function showToast(title, detail, tone) {
@@ -2039,7 +2093,7 @@
           {
             from: "proxy-1",
             to: regNode,
-            label: "reg.*",
+            label: "sinfo.*",
             status: regNode === "register-svc" ? "ok" : regNode === "offline-node" ? "error" : "warn",
             dashed: regNode === "offline-node",
             bidirectional: regNode !== "offline-node"
@@ -2503,7 +2557,7 @@
           {
             from: "proxy-1",
             to: regNode,
-            label: "reg.*",
+            label: "sinfo.*",
             status: revealed ? (regNode === "register-svc" ? "ok" : regNode === "offline-node" ? "error" : "warn") : "accent",
             dashed: regNode === "offline-node",
             bidirectional: regNode !== "offline-node"
@@ -5058,7 +5112,7 @@
     var tokenCfg1 = {
       groups: [
         { label: "คำสั่ง", kind: "cmd", tokens: ["nslookup", "ping", "help", "clear"] },
-        { label: "โดเมน", kind: "arg", tokens: ["rank0tech.ac.th", "library.rank0tech.ac.th", "reg.rank0tech.ac.th"] }
+        { label: "โดเมน", kind: "arg", tokens: ["rank0tech.ac.th", "library.rank0tech.ac.th", "sinfo.rank0tech.ac.th"] }
       ]
     };
 
@@ -5265,7 +5319,7 @@
       var card = document.createElement("div");
       card.className = "ctrl-card";
       card.innerHTML =
-        '<div class="ctrl-row"><span class="ctrl-label">จับคู่ Virtual Host (<code>server_name</code>): <code>rank0tech.ac.th -> main-web:3000</code> · <code>library.rank0tech.ac.th -> library-svc:4000</code> · <code>reg.rank0tech.ac.th -> register-svc:5000</code> · <code>offline-node:9999</code></span></div>' +
+        '<div class="ctrl-row"><span class="ctrl-label">จับคู่ Virtual Host (<code>server_name</code>): <code>rank0tech.ac.th -> main-web:3000</code> · <code>library.rank0tech.ac.th -> library-svc:4000</code> · <code>sinfo.rank0tech.ac.th -> register-svc:5000</code> · <code>offline-node:9999</code></span></div>' +
         '<label class="ctrl-label" for="s4-nginx-editor">แก้ไขไฟล์ <code>/etc/nginx/conf.d/rank0tech.conf</code>:</label>' +
         '<textarea id="s4-nginx-editor" class="code-editor" rows="16" spellcheck="false" aria-label="แก้ไขไฟล์ nginx.conf"></textarea>' +
         '<div class="ctrl-row">' +
@@ -5289,7 +5343,7 @@
         s4.lastReloadError = false;
         state.browserHost = "rank0tech.ac.th";
         state.browserPath = "/";
-        s4.lastReloadMsg = "คืนค่า 200 OK แล้ว ลองแก้ proxy_pass ของ reg.rank0tech.ac.th เป็น http://offline-node:9999; แล้วกด Reload";
+        s4.lastReloadMsg = "คืนค่า 200 OK แล้ว ลองแก้ proxy_pass ของ sinfo.rank0tech.ac.th เป็น http://offline-node:9999; แล้วกด Reload";
         pushNetworkTrace(BROWSER.evaluate(state), "reload");
         saveState();
         renderStagePage();
@@ -5315,19 +5369,19 @@
         var regOk = s4.appliedRoutes.register === "register-svc:5000";
 
         if (s4.appliedRoutes.library === "offline-node:9999" || s4.appliedRoutes.register === "offline-node:9999") {
-          state.browserHost = s4.appliedRoutes.register === "offline-node:9999" ? "reg.rank0tech.ac.th" : "library.rank0tech.ac.th";
+          state.browserHost = s4.appliedRoutes.register === "offline-node:9999" ? "sinfo.rank0tech.ac.th" : "library.rank0tech.ac.th";
           state.browserPath = "/";
           unlockCrash("crash-502", "Reload Nginx แล้วเจอ 502 Bad Gateway เพราะมีซับโดเมนชี้ไป offline-node:9999");
           markObjective("stage-4", "obj-4-crash");
           triggerImpactFx("502 Bad Gateway", "offline-node");
           s4.lastReloadMsg = "สำเร็จ (502 Bad Gateway): " + state.browserHost + " พ่น 502 ทั้งที่ rank0tech.ac.th ยังเปิดได้ปกติ";
         } else if (libOk && regOk) {
-          state.browserHost = "reg.rank0tech.ac.th";
+          state.browserHost = "sinfo.rank0tech.ac.th";
           state.browserPath = "/";
           pushFeed("Nginx", "เส้นทางทั้ง 3 ซับโดเมนทำงานปกติ (200 OK)", "ok");
-          s4.lastReloadMsg = "ตอนนี้เส้นทางปกติ 200 OK อยู่ ลองแก้ reg.rank0tech.ac.th ให้ชี้ไป offline-node:9999 แล้วกด Reload เพื่อจำลอง 502";
+          s4.lastReloadMsg = "ตอนนี้เส้นทางปกติ 200 OK อยู่ ลองแก้ sinfo.rank0tech.ac.th ให้ชี้ไป offline-node:9999 แล้วกด Reload เพื่อจำลอง 502";
         } else {
-          state.browserHost = !regOk ? "reg.rank0tech.ac.th" : "library.rank0tech.ac.th";
+          state.browserHost = !regOk ? "sinfo.rank0tech.ac.th" : "library.rank0tech.ac.th";
           state.browserPath = "/";
           s4.lastReloadMsg = "ส่งซับโดเมนผิดบริการ (200 OK ผิดหน้า) ลองชี้ไป offline-node:9999 เพื่อดูอาการ 502 Bad Gateway";
         }
@@ -5992,7 +6046,7 @@
       "</button>" +
       '<button type="button" class="btn btn-xs ' +
       (sb.nginxBroken ? "btn-danger" : "btn-primary") +
-      '" id="sb-nginx">reg.rank0tech.ac.th: ' +
+      '" id="sb-nginx">sinfo.rank0tech.ac.th: ' +
       (sb.nginxBroken ? "ชี้ offline (502)" : "ปกติ (5000)") +
       "</button></div></div>" +
       '<div class="ctrl-row"><span class="ctrl-label">Load Balancing &amp; Defense:</span>' +
@@ -6093,7 +6147,7 @@
     mount.querySelector("#sb-nginx").addEventListener("click", function () {
       sb.nginxBroken = !sb.nginxBroken;
       if (sb.nginxBroken) {
-        state.browserHost = "reg.rank0tech.ac.th";
+        state.browserHost = "sinfo.rank0tech.ac.th";
         state.browserPath = "/";
       }
       saveState();
@@ -6286,7 +6340,7 @@
           errFound = true;
         }
         if (inc.routes && inc.routes.register === "offline-node:9999") {
-          logs.push({ text: "[error] upstream connect() failed (111: Connection refused) for reg.rank0tech.ac.th -> offline-node:9999", kind: "err" });
+          logs.push({ text: "[error] upstream connect() failed (111: Connection refused) for sinfo.rank0tech.ac.th -> offline-node:9999", kind: "err" });
           errFound = true;
         }
         if (inc.routes && inc.routes.library !== "library-svc:4000") {
@@ -6595,7 +6649,7 @@
             {
               label: "โดเมน / Log / บริการ",
               kind: "arg",
-              tokens: ["rank0tech.ac.th", "library.rank0tech.ac.th", "reg.rank0tech.ac.th", "api.rank0tech.ac.th", "access.log", "error.log", "keepalived", "proxy-1", "web-2"]
+              tokens: ["rank0tech.ac.th", "library.rank0tech.ac.th", "sinfo.rank0tech.ac.th", "api.rank0tech.ac.th", "access.log", "error.log", "keepalived", "proxy-1", "web-2"]
             }
           ]
         };
@@ -7122,6 +7176,21 @@
       });
     }
 
+    var langThBtn = byId("btn-lang-th");
+    var langEnBtn = byId("btn-lang-en");
+    if (langThBtn) {
+      langThBtn.addEventListener("click", function () {
+        SOUND.playClick();
+        switchLanguage("th");
+      });
+    }
+    if (langEnBtn) {
+      langEnBtn.addEventListener("click", function () {
+        SOUND.playClick();
+        switchLanguage("en");
+      });
+    }
+
     var soundBtn = byId("btn-sound");
     if (soundBtn) {
       soundBtn.addEventListener("click", function () {
@@ -7365,7 +7434,9 @@
       stopSimulationLoop();
       pendingQuizChoices = {};
       pendingTerminalDrafts = {};
+      var keepLang = state.lang || I18N.getLang();
       state = createInitialState();
+      state.lang = keepLang;
       saveState();
       setView("landing");
     });
@@ -7713,6 +7784,7 @@
         if (!FEAT) return;
         SOUND.playClick();
         setCrisisGuideOpen(false);
+        hideCrisisAlertPopup();
         if (!crisisState || crisisState.finished) {
           crisisState = FEAT.createCrisisState();
         }
@@ -7735,6 +7807,7 @@
         if (!FEAT) return;
         SOUND.playClick();
         stopCrisisLoop();
+        hideCrisisAlertPopup();
         crisisState = FEAT.createCrisisState();
         renderCrisisView();
       });
@@ -7743,9 +7816,52 @@
       crisisBackBtn.addEventListener("click", function () {
         SOUND.playClick();
         stopCrisisLoop();
+        hideCrisisAlertPopup();
         setView("map");
       });
     }
+    var crisisAlertCloseBtn = byId("btn-crisis-alert-close");
+    if (crisisAlertCloseBtn) {
+      crisisAlertCloseBtn.addEventListener("click", function () {
+        SOUND.playClick();
+        hideCrisisAlertPopup();
+      });
+    }
+  }
+
+  function hideCrisisAlertPopup() {
+    if (crisisAlertTimerId !== null) {
+      global.clearTimeout(crisisAlertTimerId);
+      crisisAlertTimerId = null;
+    }
+    var popup = byId("crisis-alert-popup");
+    if (popup) popup.hidden = true;
+  }
+
+  function showCrisisAlertPopup(alertItem) {
+    if (!alertItem) return;
+    var popup = byId("crisis-alert-popup");
+    if (!popup) return;
+    var badgeEl = byId("crisis-alert-badge");
+    var timeEl = byId("crisis-alert-time");
+    var titleEl = byId("crisis-alert-title");
+    var detailEl = byId("crisis-alert-detail");
+    var sev = alertItem.severity || "err";
+    if (badgeEl) badgeEl.textContent = sev === "warn" ? "คำเตือนระบบ" : "แจ้งเตือนเหตุฉุกเฉิน";
+    if (timeEl) timeEl.textContent = alertItem.time || "";
+    if (titleEl) titleEl.textContent = alertItem.title || "";
+    if (detailEl) detailEl.textContent = alertItem.detail || "";
+    popup.className = "crisis-alert-popup" + (sev === "warn" ? " is-warn" : sev === "critical" ? " is-critical" : "");
+    popup.hidden = false;
+    if (I18N && typeof I18N.isEn === "function" && I18N.isEn()) {
+      I18N.applyDom(popup);
+    }
+    if (crisisAlertTimerId !== null) {
+      global.clearTimeout(crisisAlertTimerId);
+    }
+    crisisAlertTimerId = global.setTimeout(function () {
+      hideCrisisAlertPopup();
+    }, 4200);
   }
 
   function setCrisisGuideOpen(open) {
@@ -7761,6 +7877,7 @@
       global.clearInterval(crisisIntervalId);
       crisisIntervalId = null;
     }
+    hideCrisisAlertPopup();
   }
 
   function ensureCrisisLoop() {
@@ -7771,6 +7888,12 @@
       if (crisisState.paused || crisisState.finished) return;
       var wasFinished = crisisState.finished;
       FEAT.tickCrisis(crisisState, 1);
+      var alerts = crisisState.pendingAlerts ? crisisState.pendingAlerts.splice(0) : [];
+      if (alerts.length > 0) {
+        var latest = alerts[alerts.length - 1];
+        showCrisisAlertPopup(latest);
+        SOUND.playCrisisAlert(latest.severity);
+      }
       if (!wasFinished && crisisState.finished) {
         stopCrisisLoop();
         recordCrisisBest(crisisState.gradeResult);
@@ -7857,16 +7980,40 @@
       }
     }
 
+    var svgFrame = byId("crisis-svg-frame");
+    if (svgFrame) {
+      svgFrame.className = "svg-frame" + (c.running && !c.finished && (sim.statusCode !== 200 || sim.uptimePct < 100) ? " is-crisis-down" : "");
+    }
+
     var svgEl = byId("crisis-topology-svg");
     if (svgEl) {
       TOPO.render(svgEl, FEAT.buildCrisisTopology(c), {
         onNodeClick: function (nodeId) {
-          SOUND.playClick();
+          if (c.finished || c.paused) {
+            SOUND.playQuizWrong();
+            return;
+          }
           if (nodeId === "proxy-1") {
-            c.proxy1Online = !c.proxy1Online;
+            if (!c.proxy1Online) {
+              var p1Res = FEAT.runCrisisAction(c, "restart-proxy1");
+              if (p1Res.ok) SOUND.playObjective();
+              else SOUND.playQuizWrong();
+            } else {
+              SOUND.playClick();
+              c.proxy1Online = false;
+            }
           } else if (nodeId.indexOf("web-") === 0) {
             var wi = parseInt(nodeId.split("-")[1], 10) - 1;
-            if (wi >= 0 && wi < 4) c.webNodes[wi] = !c.webNodes[wi];
+            if (wi >= 0 && wi < 4) {
+              if (!c.webNodes[wi]) {
+                var wRes = FEAT.runCrisisAction(c, "restart-web");
+                if (wRes.ok) SOUND.playObjective();
+                else SOUND.playQuizWrong();
+              } else {
+                SOUND.playClick();
+                c.webNodes[wi] = false;
+              }
+            }
           }
           renderCrisisView();
         }
@@ -7876,20 +8023,24 @@
 
     var capEl = byId("crisis-topology-caption");
     if (capEl) {
-      capEl.textContent = sim.failReason || "คลัสเตอร์รองรับทราฟฟิกได้สมบูรณ์ (" + sim.effectiveIn + " req/s)";
+      capEl.textContent = c.paused
+        ? "กำลังพักเวลา · กดเล่นต่อเพื่อปรับระบบหรือซ่อม"
+        : (sim.failReason || "คลัสเตอร์รองรับทราฟฟิกได้สมบูรณ์ (" + sim.effectiveIn + " req/s)");
     }
 
     var statusBanner = byId("crisis-status-banner");
     if (statusBanner) {
-      statusBanner.className = "crisis-status-note " + (sim.statusCode === 200 && sim.uptimePct === 100 ? "is-ok" : "is-error");
-      statusBanner.textContent = sim.statusLabel + (sim.failReason ? " · " + sim.failReason : "");
+      statusBanner.className = "crisis-status-note " + (!c.paused && sim.statusCode === 200 && sim.uptimePct === 100 ? "is-ok" : "is-error");
+      statusBanner.textContent = c.paused
+        ? "กำลังพักเวลา · กดเล่นต่อเพื่อปรับระบบหรือซ่อม"
+        : (sim.statusLabel + (sim.failReason ? " · " + sim.failReason : ""));
     }
 
     var strip = byId("crisis-telemetry-strip");
     if (strip) {
       strip.innerHTML =
         '<div class="telemetry-cell"><span class="telemetry-label">ทราฟฟิกรวม</span><span class="telemetry-val tabular">' +
-        ((c.baseRps || 8) + (c.botFlood ? 16 : 0)) +
+        ((c.baseRps || 8) + (sim.botRps || 0)) +
         " req/s</span></div>" +
         '<div class="telemetry-cell"><span class="telemetry-label">โหลดหลังบ้าน</span><span class="telemetry-val tabular">' +
         sim.originLoad +
@@ -7909,54 +8060,6 @@
       });
     }
 
-    var tlMount = byId("crisis-timeline-mount");
-    if (tlMount) {
-      var upgC = c.upgrades || {};
-      var fired = c.firedEvents || {};
-      var tlEvents = [
-        {
-          time: "08:59:15",
-          title: "web-2 ดับ",
-          hint: "Health Check / รีสตาร์ท",
-          state: !fired.web2Crash ? "pending" : (!c.webNodes[1] ? "active" : "done")
-        },
-        {
-          time: "08:59:30",
-          title: "บอท +16 req/s",
-          hint: "ต้องมี XFF + Rate Limit",
-          state: !fired.botFlood ? "pending" : (!(upgC.rateLimit && upgC.xff) ? "active" : "done")
-        },
-        {
-          time: "08:59:50",
-          title: "TLS หมดอายุ",
-          hint: "กด certbot renew",
-          state: !fired.tlsExpiry ? "pending" : (c.tlsExpired ? "active" : "done")
-        },
-        {
-          time: "09:00:05",
-          title: "Proxy-1 ล่ม",
-          hint: "VIP สำรอง / รีสตาร์ท",
-          state: !fired.proxy1Crash ? "pending" : (!c.proxy1Online && !upgC.failover ? "active" : "done")
-        },
-        {
-          time: "09:00:18",
-          title: "พีค 14 req/s",
-          hint: "Cache / web-4 ช่วยรับ",
-          state: !fired.peakSurge ? "pending" : (sim.statusCode !== 200 ? "active" : "done")
-        }
-      ];
-      tlMount.innerHTML = tlEvents.map(function (ev) {
-        var cls = "crisis-tl-chip" + (ev.state === "active" ? " is-active" : ev.state === "done" ? " is-done" : "");
-        return (
-          '<div class="' + cls + '">' +
-            '<span class="crisis-tl-time">' + ev.time + "</span>" +
-            '<span class="crisis-tl-title">' + escapeHtml(ev.title) + "</span>" +
-            '<span class="crisis-tl-hint">' + escapeHtml(ev.hint) + "</span>" +
-          "</div>"
-        );
-      }).join("");
-    }
-
     var upgMount = byId("crisis-upgrades-mount");
     if (upgMount) {
       upgMount.innerHTML = FEAT.CRISIS_UPGRADES.map(function (u) {
@@ -7965,11 +8068,11 @@
         var rec = u.id === "roundRobin" && !bought;
         var cls = "crisis-upgrade-btn" + (active ? " is-active" : "") + (bought ? " is-bought" : "") + (rec ? " is-recommended" : "");
         var statusTxt = !bought
-          ? u.cost + " เครดิต" + (rec && c.elapsed === 0 ? " (แนะนำเริ่มตัวนี้)" : "")
+          ? u.cost + " เครดิต" + (rec && c.elapsed === 0 ? " · แนะนำ" : "")
           : (active ? "เปิดใช้งานอยู่" : "ปิดอยู่ (คลิกเปิด)");
         return (
-          '<button type="button" class="' + cls + '" data-crisis-upg="' + u.id + '"' +
-          ((!bought && c.credits < u.cost) || c.finished ? " disabled" : "") + ">" +
+          '<button type="button" class="' + cls + '" data-crisis-upg="' + u.id + '" title="' + escapeHtml(u.desc) + '"' +
+          ((!bought && c.credits < u.cost) || c.paused || c.finished ? " disabled" : "") + ">" +
             '<span class="crisis-upgrade-top"><span>' + escapeHtml(u.label) + "</span>" +
             '<span class="crisis-upgrade-cost">' + escapeHtml(statusTxt) + "</span></span>" +
             '<span class="crisis-upgrade-desc">' + escapeHtml(u.desc) + "</span>" +
@@ -7990,21 +8093,32 @@
     var actMount = byId("crisis-actions-mount");
     if (actMount) {
       var anyWebDown = !c.webNodes[0] || !c.webNodes[1] || !c.webNodes[2] || (c.upgrades.web4 && !c.webNodes[3]);
-      var webUrgent = anyWebDown && !c.finished;
-      var p1Urgent = !c.proxy1Online && !c.finished;
-      var tlsUrgent = c.tlsExpired && !c.finished;
-      actMount.innerHTML =
-        '<button type="button" class="btn btn-xs crisis-act-btn ' + (webUrgent ? "is-urgent" : "btn-secondary") + '" data-crisis-act="restart-web"' +
-        (webUrgent ? "" : " disabled") + ">รีสตาร์ทโหนด web-* ที่ดับ</button>" +
-        '<button type="button" class="btn btn-xs crisis-act-btn ' + (p1Urgent ? "is-urgent" : "btn-secondary") + '" data-crisis-act="restart-proxy1"' +
-        (p1Urgent ? "" : " disabled") + ">รีสตาร์ท Proxy-1</button>" +
-        '<button type="button" class="btn btn-xs crisis-act-btn ' + (tlsUrgent ? "is-urgent" : "btn-secondary") + '" data-crisis-act="renew-tls"' +
-        (tlsUrgent ? "" : " disabled") + ">รัน certbot renew (แก้ 526)</button>";
+      var needed = {
+        "restart-web": anyWebDown,
+        "restart-proxy1": !c.proxy1Online,
+        "renew-tls": !!c.tlsExpired,
+        "fix-dns": !!c.dnsHijacked,
+        "rollback-nginx": !!c.nginxBroken,
+        "tighten-rl": !!(c.botFlood && c.botMutated)
+      };
+      actMount.innerHTML = (FEAT.CRISIS_ACTIONS || []).map(function (act) {
+        var isNeed = !!needed[act.id];
+        var cd = Math.ceil((c.cooldowns && c.cooldowns[act.id]) || 0);
+        var canPay = c.credits >= act.cost;
+        var disabled = !isNeed || cd > 0 || !canPay || c.paused || c.finished;
+        var cls = "btn btn-xs crisis-act-btn " + (isNeed && !c.finished ? (cd > 0 ? "btn-secondary is-cooldown" : "is-urgent") : "btn-secondary");
+        var lbl = act.label + (cd > 0 ? " (รอ " + cd + " วิ)" : " (-" + act.cost + ")");
+        return (
+          '<button type="button" class="' + cls + '" data-crisis-act="' + act.id + '"' +
+          (disabled ? " disabled" : "") + ">" + escapeHtml(lbl) + "</button>"
+        );
+      }).join("");
       actMount.querySelectorAll("[data-crisis-act]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           var actId = btn.getAttribute("data-crisis-act");
           var actRes = FEAT.runCrisisAction(c, actId);
           if (actRes.ok) SOUND.playObjective();
+          else SOUND.playQuizWrong();
           renderCrisisView();
         });
       });
@@ -8028,6 +8142,11 @@
         "</div>";
     }
 
+    var logCountEl = byId("crisis-log-count");
+    if (logCountEl) {
+      logCountEl.textContent = (c.logs ? c.logs.length : 0) + " รายการ";
+    }
+
     var logMount = byId("crisis-log-mount");
     if (logMount) {
       logMount.innerHTML = (c.logs || []).map(function (entry) {
@@ -8043,7 +8162,10 @@
   }
 
   function init() {
+    I18N.setLang(state.lang === "en" ? "en" : "th");
+    state.lang = I18N.getLang();
     bindGlobalEvents();
+    renderLangToggle();
     renderSoundToggle();
     renderXpHud();
     updateTopbarLogbookCount();
@@ -8068,6 +8190,11 @@
       setView("stage");
     } else {
       setView("landing");
+    }
+
+    if (global.document && global.document.body) {
+      I18N.applyDom(global.document.body);
+      I18N.startObserver();
     }
   }
 

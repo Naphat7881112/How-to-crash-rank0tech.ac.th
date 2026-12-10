@@ -20,7 +20,7 @@
         host = "library.rank0tech.ac.th";
         path = "/";
       } else if (rawPath === "/register") {
-        host = "reg.rank0tech.ac.th";
+        host = "sinfo.rank0tech.ac.th";
         path = "/";
       } else if (rawPath === "/api") {
         host = "api.rank0tech.ac.th";
@@ -31,7 +31,7 @@
     var serviceKey =
       host === "library.rank0tech.ac.th"
         ? "library"
-        : host === "reg.rank0tech.ac.th"
+        : host === "sinfo.rank0tech.ac.th"
           ? "register"
           : host === "api.rank0tech.ac.th"
             ? "api"
@@ -301,8 +301,8 @@
             outcome: "bad_gateway",
             servedBy: "offline-node:9999",
             cacheStatus: "NONE",
-            failReason: "Nginx ชี้ reg.rank0tech.ac.th ไปยัง offline-node:9999 จึงพ่น 502 เมื่อผู้ใช้เปิดหน้าลงทะเบียน",
-            logLine: "GET reg.rank0tech.ac.th -> 502 Bad Gateway (offline-node:9999)"
+            failReason: "Nginx ชี้ sinfo.rank0tech.ac.th ไปยัง offline-node:9999 จึงพ่น 502 เมื่อผู้ใช้เปิดหน้าลงทะเบียน",
+            logLine: "GET sinfo.rank0tech.ac.th -> 502 Bad Gateway (offline-node:9999)"
           };
         }
         if (routes.register !== "register-svc:5000") {
@@ -315,8 +315,8 @@
             outcome: "mismatch",
             servedBy: routes.register,
             cacheStatus: "PASS",
-            failReason: "reg.rank0tech.ac.th ถูกส่งไปที่ " + routes.register + " แทน register-svc:5000",
-            logLine: "GET reg.rank0tech.ac.th -> Misrouted to " + routes.register,
+            failReason: "sinfo.rank0tech.ac.th ถูกส่งไปที่ " + routes.register + " แทน register-svc:5000",
+            logLine: "GET sinfo.rank0tech.ac.th -> Misrouted to " + routes.register,
             mismatchTarget: routes.register
           };
         }
@@ -636,8 +636,8 @@
         outcome: "bad_gateway",
         servedBy: "offline-node:9999",
         cacheStatus: "NONE",
-        failReason: "ซับโดเมน reg.rank0tech.ac.th ถูกชี้ไปที่ offline-node:9999",
-        logLine: "Sandbox GET reg.rank0tech.ac.th -> 502",
+        failReason: "ซับโดเมน sinfo.rank0tech.ac.th ถูกชี้ไปที่ offline-node:9999",
+        logLine: "Sandbox GET sinfo.rank0tech.ac.th -> 502",
         loads: [0, 0, 0]
       };
     }
@@ -759,8 +759,8 @@
           outcome: "bad_gateway",
           servedBy: "offline-node:9999",
           cacheStatus: "NONE",
-          failReason: "Nginx ชี้ reg.rank0tech.ac.th ไปยัง offline-node:9999 จึงพ่น 502 Bad Gateway",
-          logLine: "Incident GET reg.rank0tech.ac.th -> 502 Bad Gateway",
+          failReason: "Nginx ชี้ sinfo.rank0tech.ac.th ไปยัง offline-node:9999 จึงพ่น 502 Bad Gateway",
+          logLine: "Incident GET sinfo.rank0tech.ac.th -> 502 Bad Gateway",
           loads: [0, 0, 0]
         };
       }
@@ -774,8 +774,8 @@
           outcome: "mismatch",
           servedBy: routes.register,
           cacheStatus: "PASS",
-          failReason: "reg.rank0tech.ac.th ถูกส่งไปที่ " + routes.register + " แทน register-svc:5000",
-          logLine: "Incident GET reg.rank0tech.ac.th -> Misrouted to " + routes.register,
+          failReason: "sinfo.rank0tech.ac.th ถูกส่งไปที่ " + routes.register + " แทน register-svc:5000",
+          logLine: "Incident GET sinfo.rank0tech.ac.th -> Misrouted to " + routes.register,
           mismatchTarget: routes.register,
           loads: [2, 0, 0]
         };
@@ -947,7 +947,7 @@
         '<div class="sim-subpage">' +
         '<div class="sim-subpage-head">' +
         '<span class="sim-orange-tag">register-svc:5000</span>' +
-        "<h4>ระบบลงทะเบียนเรียนออนไลน์ (reg.rank0tech.ac.th)</h4>" +
+        "<h4>ระบบลงทะเบียนเรียนออนไลน์ (sinfo.rank0tech.ac.th)</h4>" +
         "</div>" +
         '<table class="sim-reg-table">' +
         "<thead><tr><th>รหัสวิชา</th><th>รายวิชา</th><th>ที่นั่ง</th><th>สถานะ</th></tr></thead>" +
@@ -998,10 +998,10 @@
       "<h4>มหาวิทยาลัยเทคโนโลยีอันดับ 0 ของประเทศไทย</h4>" +
       "<p>ศูนย์รวมระบบลงทะเบียน ห้องสมุด และประกาศวิชาการ ภายใต้สถาปัตยกรรม Subdomain &amp; Reverse Proxy</p>" +
       "</div>" +
-      '<button type="button" class="sim-uni-cta" data-sim-host="reg.rank0tech.ac.th" data-sim-path="/">เปิดระบบลงทะเบียน</button>' +
+      '<button type="button" class="sim-uni-cta" data-sim-host="sinfo.rank0tech.ac.th" data-sim-path="/">เปิดระบบลงทะเบียน</button>' +
       "</div>" +
       '<div class="sim-uni-tiles">' +
-      '<button type="button" class="sim-uni-tile" data-sim-host="reg.rank0tech.ac.th" data-sim-path="/"><strong>ลงทะเบียนเรียน</strong><span>reg.rank0tech.ac.th</span></button>' +
+      '<button type="button" class="sim-uni-tile" data-sim-host="sinfo.rank0tech.ac.th" data-sim-path="/"><strong>ลงทะเบียนเรียน</strong><span>sinfo.rank0tech.ac.th</span></button>' +
       '<button type="button" class="sim-uni-tile" data-sim-host="library.rank0tech.ac.th" data-sim-path="/"><strong>สำนักหอสมุด</strong><span>library.rank0tech.ac.th</span></button>' +
       '<button type="button" class="sim-uni-tile" data-sim-host="rank0tech.ac.th" data-sim-path="/old-service"><strong>ระบบเก่าย้ายพอร์ต</strong><span>/old-service</span></button>' +
       '<button type="button" class="sim-uni-tile" data-sim-host="rank0tech.ac.th" data-sim-path="/secret-page"><strong>หน้าทดสอบ 404</strong><span>/secret-page</span></button>' +
@@ -1015,7 +1015,7 @@
 
   function compactServiceLabel(target) {
     if (target.serviceKey === "library") return "สำนักหอสมุด · library.rank0tech.ac.th";
-    if (target.serviceKey === "register") return "ระบบลงทะเบียนเรียน · reg.rank0tech.ac.th";
+    if (target.serviceKey === "register") return "ระบบลงทะเบียนเรียน · sinfo.rank0tech.ac.th";
     if (target.serviceKey === "api") return "API Gateway · api.rank0tech.ac.th";
     if (target.path === "/old-service") return "ระบบเก่า · " + target.host + "/old-service";
     if (target.path === "/secret-page") return "เส้นทางทดสอบ · " + target.host + "/secret-page";
@@ -1051,7 +1051,7 @@
     var hostTabs = [
       { host: "rank0tech.ac.th", path: "/", label: "rank0tech.ac.th" },
       { host: "library.rank0tech.ac.th", path: "/", label: "library.rank0tech.ac.th" },
-      { host: "reg.rank0tech.ac.th", path: "/", label: "reg.rank0tech.ac.th" }
+      { host: "sinfo.rank0tech.ac.th", path: "/", label: "sinfo.rank0tech.ac.th" }
     ];
     if (state.view === "incidents") {
       hostTabs.push({ host: "api.rank0tech.ac.th", path: "/", label: "api.rank0tech.ac.th" });
@@ -1136,7 +1136,7 @@
           '<nav class="sim-portal-nav">' +
           '<button type="button" data-sim-host="rank0tech.ac.th" data-sim-path="/">หน้าหลัก</button>' +
           '<button type="button" data-sim-host="library.rank0tech.ac.th" data-sim-path="/">หอสมุด</button>' +
-          '<button type="button" data-sim-host="reg.rank0tech.ac.th" data-sim-path="/">ลงทะเบียน</button>' +
+          '<button type="button" data-sim-host="sinfo.rank0tech.ac.th" data-sim-path="/">ลงทะเบียน</button>' +
           "</nav>" +
           "</header>" +
           '<div class="sim-portal-body">' +

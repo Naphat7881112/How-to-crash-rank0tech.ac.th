@@ -315,7 +315,7 @@ function buildEngineSpecForStage(stage) {
           { id: "e4-c-p", from: "client", to: "proxy-1", label: "HTTPS :443", protocol: "https", style: "solid" },
           { id: "e4-p-main", from: "proxy-1", to: "main-web", label: "@ (main)", protocol: "internal", style: "solid" },
           { id: "e4-p-lib", from: "proxy-1", to: "library-svc", label: "library.*", protocol: "internal", style: "solid" },
-          { id: "e4-p-reg", from: "proxy-1", to: "register-svc", label: "reg.*", protocol: "internal", style: "solid" },
+          { id: "e4-p-reg", from: "proxy-1", to: "register-svc", label: "sinfo.*", protocol: "internal", style: "solid" },
           { id: "e4-p-off", from: "proxy-1", to: "offline-node", label: "ปิด", protocol: "internal", style: "dashed" }
         ],
         initialNodeStates: {
@@ -323,7 +323,7 @@ function buildEngineSpecForStage(stage) {
           "proxy-1": { label: "Proxy-1 (Nginx)", ip: "203.0.113.10", port: "443", roleLabel: "นอก 203.0.113.10 / ใน 10.0.1.2", status: "online" },
           "main-web": { label: "main-web", ip: "10.0.1.11", port: "3000", roleLabel: "rank0tech.ac.th", status: "online" },
           "library-svc": { label: "library-svc", ip: "10.0.1.12", port: "4000", roleLabel: "library.rank0tech.ac.th", status: "online" },
-          "register-svc": { label: "register-svc", ip: "10.0.1.13", port: "5000", roleLabel: "reg.rank0tech.ac.th", status: "online" },
+          "register-svc": { label: "register-svc", ip: "10.0.1.13", port: "5000", roleLabel: "sinfo.rank0tech.ac.th", status: "online" },
           "offline-node": { label: "offline-node", ip: "10.0.1.99", port: "9999", roleLabel: "ปิดพอร์ต", status: "offline" }
         },
         showServiceStatusBar: true,
@@ -341,7 +341,7 @@ function buildEngineSpecForStage(stage) {
           { lineNumber: 7, text: "  location / { proxy_pass http://{{slot}}; }", slotId: "slot-library" },
           { lineNumber: 8, text: "}" },
           { lineNumber: 9, text: "server {" },
-          { lineNumber: 10, text: "  server_name reg.rank0tech.ac.th;" },
+          { lineNumber: 10, text: "  server_name sinfo.rank0tech.ac.th;" },
           { lineNumber: 11, text: "  location / { proxy_pass http://{{slot}}; }", slotId: "slot-register" },
           { lineNumber: 12, text: "}" }
         ],
@@ -361,8 +361,8 @@ function buildEngineSpecForStage(stage) {
           },
           {
             id: "slot-register",
-            path: "reg.rank0tech.ac.th",
-            label: "ปลายทางสำหรับ reg.rank0tech.ac.th",
+            path: "sinfo.rank0tech.ac.th",
+            label: "ปลายทางสำหรับ sinfo.rank0tech.ac.th",
             defaultValue: "register-svc:5000",
             expectedValue: "register-svc:5000",
             options: [
@@ -391,12 +391,12 @@ function buildEngineSpecForStage(stage) {
             badGatewayResponse: { statusCode: 502, message: "library.rank0tech.ac.th -> 502 Bad Gateway", hintText: "offline-node ปิดอยู่" }
           },
           {
-            path: "reg.rank0tech.ac.th",
+            path: "sinfo.rank0tech.ac.th",
             expectedTarget: "register-svc:5000",
-            okResponse: { statusCode: 200, message: "reg.rank0tech.ac.th -> 200 OK" },
-            wrongServiceResponse: { statusCode: 200, message: "reg.rank0tech.ac.th -> ผิดบริการ", hintText: "ตรวจ server_name reg.rank0tech.ac.th" },
+            okResponse: { statusCode: 200, message: "sinfo.rank0tech.ac.th -> 200 OK" },
+            wrongServiceResponse: { statusCode: 200, message: "sinfo.rank0tech.ac.th -> ผิดบริการ", hintText: "ตรวจ server_name sinfo.rank0tech.ac.th" },
             badGatewayTarget: "offline-node:9999",
-            badGatewayResponse: { statusCode: 502, message: "reg.rank0tech.ac.th -> 502 Bad Gateway", hintText: "offline-node ปิดอยู่" }
+            badGatewayResponse: { statusCode: 502, message: "sinfo.rank0tech.ac.th -> 502 Bad Gateway", hintText: "offline-node ปิดอยู่" }
           }
         ],
         xForwardedForCard: {
@@ -546,7 +546,7 @@ function buildEngineSpecForStage(stage) {
         serviceStatusNames: [
           { path: "rank0tech.ac.th", label: "หน้าหลัก (rank0tech.ac.th)" },
           { path: "library.rank0tech.ac.th", label: "หอสมุด (library.rank0tech.ac.th)" },
-          { path: "reg.rank0tech.ac.th", label: "ลงทะเบียน (reg.rank0tech.ac.th)" }
+          { path: "sinfo.rank0tech.ac.th", label: "ลงทะเบียน (sinfo.rank0tech.ac.th)" }
         ]
       },
       failoverSteps: [
@@ -674,9 +674,9 @@ function buildLevelsJson(data) {
       estimatedMinutes: 4,
       metaphorTerm: "Nginx Virtual Host & X-Forwarded-For",
       coreIdea: "server_name แยกความเสียหายรายซับโดเมน ส่วนการลืม X-Forwarded-For ทำให้โดน 429 ยกเว็บ",
-      learningTakeaway: "แยกเส้นทาง library/reg ด้วย server_name และต้องส่ง XFF พร้อมตั้ง trusted proxy ฝั่งหลังบ้าน",
+      learningTakeaway: "แยกเส้นทาง library/sinfo ด้วย server_name และต้องส่ง XFF พร้อมตั้ง trusted proxy ฝั่งหลังบ้าน",
       vocabulary: [
-        { term: glossaryByPrefix("Nginx proxy_pass").term, shortDef: glossaryByPrefix("Nginx proxy_pass").desc, example: "server_name reg.rank0tech.ac.th; proxy_pass http://register-svc:5000;" },
+        { term: glossaryByPrefix("Nginx proxy_pass").term, shortDef: glossaryByPrefix("Nginx proxy_pass").desc, example: "server_name sinfo.rank0tech.ac.th; proxy_pass http://register-svc:5000;" },
         { term: glossaryByPrefix("X-Forwarded-For").term, shortDef: glossaryByPrefix("X-Forwarded-For").desc, example: "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;" }
       ]
     },

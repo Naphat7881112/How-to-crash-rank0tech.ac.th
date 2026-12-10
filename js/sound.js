@@ -108,6 +108,22 @@
     });
   }
 
+  function playCrisisAlert(severity) {
+    if (severity === "warn") {
+      playTone({ type: "triangle", freq: 660, duration: 0.09, gain: 0.075 });
+      playTone({ type: "triangle", freq: 520, duration: 0.12, gain: 0.075, delay: 0.11 });
+      return;
+    }
+    if (severity === "critical") {
+      playTone({ type: "sawtooth", freq: 780, endFreq: 600, duration: 0.11, gain: 0.095 });
+      playTone({ type: "sawtooth", freq: 920, endFreq: 680, duration: 0.11, gain: 0.095, delay: 0.13 });
+      playTone({ type: "triangle", freq: 980, endFreq: 700, duration: 0.11, gain: 0.095, delay: 0.26 });
+      return;
+    }
+    playTone({ type: "sawtooth", freq: 760, endFreq: 580, duration: 0.11, gain: 0.085 });
+    playTone({ type: "sawtooth", freq: 880, endFreq: 640, duration: 0.13, gain: 0.09, delay: 0.12 });
+  }
+
   global.SoundEngine = {
     setEnabled: setEnabled,
     isEnabled: isEnabled,
@@ -119,6 +135,7 @@
     playBadge: playBadge,
     playQuizRight: playQuizRight,
     playQuizWrong: playQuizWrong,
-    playStageClear: playStageClear
+    playStageClear: playStageClear,
+    playCrisisAlert: playCrisisAlert
   };
 })(window);

@@ -57,7 +57,7 @@
       "title": "ตั้งค่า Nginx proxy_pass ชี้โหนดที่หยุดทำงาน",
       "stageRef": "ด่าน 4",
       "severity": "critical",
-      "symptom": "เปิด library.rank0tech.ac.th หรือ reg.rank0tech.ac.th แล้วเจอหน้า Nginx 502 Bad Gateway ทันทีทั้งที่หน้าหลัก (rank0tech.ac.th) ยังเข้าได้",
+      "symptom": "เปิด library.rank0tech.ac.th หรือ sinfo.rank0tech.ac.th แล้วเจอหน้า Nginx 502 Bad Gateway ทันทีทั้งที่หน้าหลัก (rank0tech.ac.th) ยังเข้าได้",
       "cause": "ค่า proxy_pass ในบล็อก server_name ชี้ไปยัง offline-node:9999 หรือผิดพอร์ตของ service หลังบ้าน",
       "prevention": "ตรวจสอบ server_name, upstream hostname และ port ในไฟล์ Nginx ด้วย nginx -t และทดสอบทีละซับโดเมนหลัง Reload"
     },
@@ -172,14 +172,14 @@
       "code": "INC-02",
       "difficulty": "easy",
       "diffLabel": "ง่าย-กลาง",
-      "title": "หน้าหลักเข้าได้ แต่ reg.rank0tech.ac.th พ่น 502 และ library.rank0tech.ac.th ผิดหน้า",
+      "title": "หน้าหลักเข้าได้ แต่ sinfo.rank0tech.ac.th พ่น 502 และ library.rank0tech.ac.th ผิดหน้า",
       "ticketTime": "09:15 น.",
-      "ticketText": "หน้าหลัก rank0tech.ac.th เข้าได้ปกติ แต่พอเปิด reg.rank0tech.ac.th เจอ 502 Bad Gateway ส่วน library.rank0tech.ac.th เปิดแล้วกลับได้เนื้อหาผิดระบบ",
+      "ticketText": "หน้าหลัก rank0tech.ac.th เข้าได้ปกติ แต่พอเปิด sinfo.rank0tech.ac.th เจอ 502 Bad Gateway ส่วน library.rank0tech.ac.th เปิดแล้วกลับได้เนื้อหาผิดระบบ",
       "layout": "routing",
       "clues": [
         {
           "id": "http",
-          "label": "เช็ก reg.rank0tech.ac.th"
+          "label": "เช็ก sinfo.rank0tech.ac.th"
         },
         {
           "id": "logs",
@@ -208,24 +208,24 @@
           "register": "offline-node:9999"
         }
       },
-      "initialNginx": "server {\n  server_name rank0tech.ac.th;\n  location / { proxy_pass http://main-web:3000; }\n}\n\nserver {\n  server_name library.rank0tech.ac.th;\n  location / { proxy_pass http://main-web:3000; }\n}\n\nserver {\n  server_name reg.rank0tech.ac.th;\n  location / { proxy_pass http://offline-node:9999; }\n}",
+      "initialNginx": "server {\n  server_name rank0tech.ac.th;\n  location / { proxy_pass http://main-web:3000; }\n}\n\nserver {\n  server_name library.rank0tech.ac.th;\n  location / { proxy_pass http://main-web:3000; }\n}\n\nserver {\n  server_name sinfo.rank0tech.ac.th;\n  location / { proxy_pass http://offline-node:9999; }\n}",
       "diagnosis": {
         "id": "diag-inc-2",
-        "question": "สาเหตุที่ทำให้ reg.rank0tech.ac.th ขึ้น 502 และ library.rank0tech.ac.th แสดงผลผิดคืออะไร",
+        "question": "สาเหตุที่ทำให้ sinfo.rank0tech.ac.th ขึ้น 502 และ library.rank0tech.ac.th แสดงผลผิดคืออะไร",
         "choices": [
           "DNS ชี้ไป 203.0.113.99 (เครื่องที่ไม่ทำงาน)",
-          "บล็อก reg.rank0tech.ac.th ชี้ไป offline-node:9999 (502) ส่วน library.rank0tech.ac.th ชี้ผิดไป main-web:3000",
+          "บล็อก sinfo.rank0tech.ac.th ชี้ไป offline-node:9999 (502) ส่วน library.rank0tech.ac.th ชี้ผิดไป main-web:3000",
           "บอทกำลังยิง Bot Flood 12 req/s เข้าคลัสเตอร์",
           "ไม่ได้เปิด Gzip Compression บนเซิร์ฟเวอร์"
         ],
         "correctIndex": 1,
-        "explanation": "เมื่อตรวจ error.log และแท็บ nginx.conf พบว่า server_name reg.rank0tech.ac.th ชี้ไปยังโหนดที่ปิด (502) และ library.rank0tech.ac.th ดันส่งต่อผิดบริการไป main-web:3000",
+        "explanation": "เมื่อตรวจ error.log และแท็บ nginx.conf พบว่า server_name sinfo.rank0tech.ac.th ชี้ไปยังโหนดที่ปิด (502) และ library.rank0tech.ac.th ดันส่งต่อผิดบริการไป main-web:3000",
         "singleAttempt": true,
         "shuffleChoices": true
       },
       "hints": [
-        "แนวคิด: กดสลับซับโดเมน reg.rank0tech.ac.th / library.rank0tech.ac.th บนมินิเบราว์เซอร์ หรืออ่าน `tail error.log` แล้วเปิดแท็บ nginx.conf",
-        "จุดสังเกต: `library.rank0tech.ac.th` ต้องไปที่ `library-svc:4000` และ `reg.rank0tech.ac.th` ต้องไปที่ `register-svc:5000` (อย่าลืมเครื่องหมาย ;)",
+        "แนวคิด: กดสลับซับโดเมน sinfo.rank0tech.ac.th / library.rank0tech.ac.th บนมินิเบราว์เซอร์ หรืออ่าน `tail error.log` แล้วเปิดแท็บ nginx.conf",
+        "จุดสังเกต: `library.rank0tech.ac.th` ต้องไปที่ `library-svc:4000` และ `sinfo.rank0tech.ac.th` ต้องไปที่ `register-svc:5000` (อย่าลืมเครื่องหมาย ;)",
         "เฉลย: แก้ในแท็บ nginx.conf ให้ทั้งสองซับโดเมนชี้ถูกบริการ กด Reload Nginx หรือรัน `nginx -s reload` แล้วยืนยันสมมติฐาน"
       ],
       "xpSolve": 80,
@@ -468,7 +468,7 @@
         },
         {
           "id": "pre-2",
-          "question": "หากหน้าแรกของเว็บยังเข้าได้ปกติ แต่พอกดเข้าหน้า reg.rank0tech.ac.th แล้วได้รหัส 502 Bad Gateway สาเหตุที่ตรงที่สุดคือข้อใด",
+          "question": "หากหน้าแรกของเว็บยังเข้าได้ปกติ แต่พอกดเข้าหน้า sinfo.rank0tech.ac.th แล้วได้รหัส 502 Bad Gateway สาเหตุที่ตรงที่สุดคือข้อใด",
           "singleAttempt": true,
           "shuffleChoices": true,
           "choices": [
@@ -486,7 +486,7 @@
             },
             {
               "id": "pre-2-c2",
-              "text": "Proxy ติดต่อบริการหลังบ้านของ reg.rank0tech.ac.th ไม่ได้ หรือส่งไปพอร์ตที่ปิดอยู่",
+              "text": "Proxy ติดต่อบริการหลังบ้านของ sinfo.rank0tech.ac.th ไม่ได้ หรือส่งไปพอร์ตที่ปิดอยู่",
               "isCorrect": true,
               "feedback": "502 Bad Gateway แปลว่าประตูหน้าบ้าน (Proxy) ยังทำงานอยู่ แต่ไม่สามารถรับคำตอบที่ถูกต้องจากเซิร์ฟเวอร์หลังบ้าน (Upstream) ได้"
             },
@@ -704,7 +704,7 @@
       "prompt": "สรุปแนวทางออกแบบและตรวจสอบสาเหตุเว็บล่ม",
       "impactPart": {
         "id": "cap-1",
-        "question": "ส่วนที่ 1: เมื่อผู้ใช้เปิด https://reg.rank0tech.ac.th ต้องใช้กลไกใดจากหน้าด่านถึงหลังบ้านจึงจะไม่เปิดช่องโหว่ให้ล่มง่าย",
+        "question": "ส่วนที่ 1: เมื่อผู้ใช้เปิด https://sinfo.rank0tech.ac.th ต้องใช้กลไกใดจากหน้าด่านถึงหลังบ้านจึงจะไม่เปิดช่องโหว่ให้ล่มง่าย",
         "singleAttempt": true,
         "shuffleChoices": true,
         "choices": [
@@ -2005,8 +2005,8 @@
       "vocabulary": [
         {
           "term": "Nginx proxy_pass & Virtual Host (server_name)",
-          "shortDef": "คำสั่งใน Nginx สำหรับแยกส่งคำขอตามซับโดเมน (server_name เช่น library.rank0tech.ac.th และ reg.rank0tech.ac.th) ไปยังบริการหลังบ้านที่อยู่คนละพอร์ตหรือคนละเครื่อง",
-          "example": "server_name reg.rank0tech.ac.th; proxy_pass http://register-svc:5000;"
+          "shortDef": "คำสั่งใน Nginx สำหรับแยกส่งคำขอตามซับโดเมน (server_name เช่น library.rank0tech.ac.th และ sinfo.rank0tech.ac.th) ไปยังบริการหลังบ้านที่อยู่คนละพอร์ตหรือคนละเครื่อง",
+          "example": "server_name sinfo.rank0tech.ac.th; proxy_pass http://register-svc:5000;"
         },
         {
           "term": "X-Forwarded-For (XFF)",
@@ -2014,7 +2014,7 @@
           "example": "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;"
         }
       ],
-      "learningTakeaway": "แยกเส้นทาง library/reg ด้วย server_name และต้องส่ง XFF พร้อมตั้ง trusted proxy ฝั่งหลังบ้าน",
+      "learningTakeaway": "แยกเส้นทาง library/sinfo ด้วย server_name และต้องส่ง XFF พร้อมตั้ง trusted proxy ฝั่งหลังบ้าน",
       "topology": {
         "visibleNodes": [
           "client",
@@ -2053,7 +2053,7 @@
             "id": "e4-p-reg",
             "from": "proxy-1",
             "to": "register-svc",
-            "label": "reg.*",
+            "label": "sinfo.*",
             "protocol": "internal",
             "style": "solid"
           },
@@ -2098,7 +2098,7 @@
             "label": "register-svc",
             "ip": "10.0.1.13",
             "port": "5000",
-            "roleLabel": "reg.rank0tech.ac.th",
+            "roleLabel": "sinfo.rank0tech.ac.th",
             "status": "online"
           },
           "offline-node": {
@@ -2119,7 +2119,7 @@
       "objectives": [
         {
           "id": "obj-4-crash",
-          "label": "แก้ proxy_pass ในบล็อก reg.rank0tech.ac.th ให้ชี้ไป offline-node:9999 แล้ว Reload จนได้ 502 Bad Gateway",
+          "label": "แก้ proxy_pass ในบล็อก sinfo.rank0tech.ac.th ให้ชี้ไป offline-node:9999 แล้ว Reload จนได้ 502 Bad Gateway",
           "required": true,
           "act": "sabotage"
         },
@@ -2139,7 +2139,7 @@
             {
               "tier": 1,
               "triggerAfterFails": 1,
-              "text": "ตอนนี้ทั้ง 3 server_name ชี้ถูกบริการอยู่แล้ว (200 OK) ให้ลองแก้เฉพาะบล็อก `server_name reg.rank0tech.ac.th;`"
+              "text": "ตอนนี้ทั้ง 3 server_name ชี้ถูกบริการอยู่แล้ว (200 OK) ให้ลองแก้เฉพาะบล็อก `server_name sinfo.rank0tech.ac.th;`"
             },
             {
               "tier": 2,
@@ -2149,7 +2149,7 @@
             {
               "tier": 3,
               "triggerAfterFails": 3,
-              "text": "เมื่อแก้จริงในโลกทำงานพลาดแบบนี้ หน้า reg.rank0tech.ac.th จะพ่น 502 ทันที ส่วนหน้าหลัก rank0tech.ac.th ยังเข้าได้"
+              "text": "เมื่อแก้จริงในโลกทำงานพลาดแบบนี้ หน้า sinfo.rank0tech.ac.th จะพ่น 502 ทันที ส่วนหน้าหลัก rank0tech.ac.th ยังเข้าได้"
             }
           ]
         },
@@ -2226,7 +2226,7 @@
           },
           {
             "lineNumber": 10,
-            "text": "  server_name reg.rank0tech.ac.th;"
+            "text": "  server_name sinfo.rank0tech.ac.th;"
           },
           {
             "lineNumber": 11,
@@ -2270,8 +2270,8 @@
           },
           {
             "id": "slot-register",
-            "path": "reg.rank0tech.ac.th",
-            "label": "ปลายทางสำหรับ reg.rank0tech.ac.th",
+            "path": "sinfo.rank0tech.ac.th",
+            "label": "ปลายทางสำหรับ sinfo.rank0tech.ac.th",
             "defaultValue": "register-svc:5000",
             "expectedValue": "register-svc:5000",
             "options": [
@@ -2338,21 +2338,21 @@
             }
           },
           {
-            "path": "reg.rank0tech.ac.th",
+            "path": "sinfo.rank0tech.ac.th",
             "expectedTarget": "register-svc:5000",
             "okResponse": {
               "statusCode": 200,
-              "message": "reg.rank0tech.ac.th -> 200 OK"
+              "message": "sinfo.rank0tech.ac.th -> 200 OK"
             },
             "wrongServiceResponse": {
               "statusCode": 200,
-              "message": "reg.rank0tech.ac.th -> ผิดบริการ",
-              "hintText": "ตรวจ server_name reg.rank0tech.ac.th"
+              "message": "sinfo.rank0tech.ac.th -> ผิดบริการ",
+              "hintText": "ตรวจ server_name sinfo.rank0tech.ac.th"
             },
             "badGatewayTarget": "offline-node:9999",
             "badGatewayResponse": {
               "statusCode": 502,
-              "message": "reg.rank0tech.ac.th -> 502 Bad Gateway",
+              "message": "sinfo.rank0tech.ac.th -> 502 Bad Gateway",
               "hintText": "offline-node ปิดอยู่"
             }
           }
@@ -2375,7 +2375,7 @@
         {
           "tier": 1,
           "triggerAfterFails": 1,
-          "text": "ตอนนี้ทั้ง 3 server_name ชี้ถูกบริการอยู่แล้ว (200 OK) ให้ลองแก้เฉพาะบล็อก `server_name reg.rank0tech.ac.th;`"
+          "text": "ตอนนี้ทั้ง 3 server_name ชี้ถูกบริการอยู่แล้ว (200 OK) ให้ลองแก้เฉพาะบล็อก `server_name sinfo.rank0tech.ac.th;`"
         },
         {
           "tier": 2,
@@ -2385,7 +2385,7 @@
         {
           "tier": 3,
           "triggerAfterFails": 3,
-          "text": "เมื่อแก้จริงในโลกทำงานพลาดแบบนี้ หน้า reg.rank0tech.ac.th จะพ่น 502 ทันที ส่วนหน้าหลัก rank0tech.ac.th ยังเข้าได้"
+          "text": "เมื่อแก้จริงในโลกทำงานพลาดแบบนี้ หน้า sinfo.rank0tech.ac.th จะพ่น 502 ทันที ส่วนหน้าหลัก rank0tech.ac.th ยังเข้าได้"
         },
         {
           "tier": 1,
@@ -3061,8 +3061,8 @@
               "label": "หอสมุด (library.rank0tech.ac.th)"
             },
             {
-              "path": "reg.rank0tech.ac.th",
-              "label": "ลงทะเบียน (reg.rank0tech.ac.th)"
+              "path": "sinfo.rank0tech.ac.th",
+              "label": "ลงทะเบียน (sinfo.rank0tech.ac.th)"
             }
           ]
         },

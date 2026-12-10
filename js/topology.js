@@ -315,6 +315,10 @@
     return "idle";
   }
 
+  function trText(str) {
+    return global.I18N && typeof global.I18N.tr === "function" ? global.I18N.tr(str) : str;
+  }
+
   function render(svgEl, model, options) {
     if (!svgEl || !model) return;
     stopAmbientFlow(svgEl);
@@ -335,11 +339,19 @@
 
     var nodes = (model.nodes || []).map(function (n) {
       var copy = Object.assign({}, n);
+      if (typeof copy.label === "string") copy.label = trText(copy.label);
+      if (typeof copy.sub === "string") copy.sub = trText(copy.sub);
       if (clickableSet[copy.id]) copy.clickable = true;
       return copy;
     });
+    var rawEdges = (model.edges || []).map(function (edge) {
+      var eCopy = Object.assign({}, edge);
+      if (typeof eCopy.label === "string") eCopy.label = trText(eCopy.label);
+      if (typeof eCopy.reverseLabel === "string") eCopy.reverseLabel = trText(eCopy.reverseLabel);
+      return eCopy;
+    });
     var nodeMap = buildNodeMap(nodes);
-    var edges = expandBidirectionalEdges(model.edges || []);
+    var edges = expandBidirectionalEdges(rawEdges);
     var edgeGroups = groupEdgesByPair(edges);
     var prefix = model.idPrefix || "topo";
 
@@ -411,7 +423,7 @@
               "font-weight": "700",
               "font-family": "var(--font-sans, sans-serif)"
             },
-            zb.label
+            trText(zb.label)
           )
         );
       }
@@ -537,7 +549,7 @@
       if (n.clickable) {
         group.setAttribute("role", "button");
         group.setAttribute("tabindex", "0");
-        group.setAttribute("aria-label", (n.label || n.id) + " (คลิกเพื่อสลับสถานะ)");
+        group.setAttribute("aria-label", (n.label || n.id) + " " + trText("(คลิกเพื่อสลับสถานะ)"));
       }
 
       // Soft drop shadow inside <g> wrapper so group's direct rect child remains the node rect
@@ -644,7 +656,7 @@
               "font-weight": "700",
               "font-family": "var(--font-sans, sans-serif)"
             },
-            "คลิกสลับ"
+            trText("คลิกสลับ")
           )
         );
       }
@@ -891,10 +903,10 @@
       var groupEl = rectEl && rectEl.parentNode;
 
       if (labelEl && typeof patch.label === "string") {
-        labelEl.textContent = patch.label;
+        labelEl.textContent = trText(patch.label);
       }
       if (subEl && typeof patch.sub === "string") {
-        subEl.textContent = patch.sub;
+        subEl.textContent = trText(patch.sub);
       }
       if (theme) {
         if (groupEl && typeof groupEl.setAttribute === "function") {
@@ -1081,7 +1093,7 @@
 
   function animatePacket(svgEl, model, nodePath, colorKey, captionEl, captionText) {
     if (captionEl && typeof captionText === "string") {
-      captionEl.textContent = captionText;
+      captionEl.textContent = trText(captionText);
     }
     if (!svgEl || !Array.isArray(nodePath) || nodePath.length < 2) return;
     if (isReducedMotion()) {

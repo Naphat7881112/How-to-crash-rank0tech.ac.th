@@ -15,7 +15,7 @@
     var r = routes || { library: "library-svc:4000", register: "register-svc:5000" };
     var targetStr = "main-web:3000";
     if (h.indexOf("library.") === 0) targetStr = r.library || "library-svc:4000";
-    else if (h.indexOf("reg.") === 0) targetStr = r.register || "register-svc:5000";
+    else if (h.indexOf("sinfo.") === 0) targetStr = r.register || "register-svc:5000";
 
     var nodeId = "offline-node";
     if (targetStr === "main-web:3000") nodeId = "main-web";
@@ -946,7 +946,7 @@
   }
 
   // =========================================================================
-  // Registration Day Crisis Mode (90s Survival on reg.rank0tech.ac.th)
+  // Registration Day Crisis Mode (90s Survival on sinfo.rank0tech.ac.th)
   // =========================================================================
 
   var CRISIS_DURATION = 90;
@@ -963,32 +963,32 @@
     {
       id: "roundRobin",
       label: "Round Robin",
-      cost: 20,
+      cost: 25,
       desc: "กระจายทราฟฟิกจาก web-1 ไปยัง web-1..web-3 (และ web-4 ถ้าเปิดใช้)"
     },
     {
       id: "healthCheck",
       label: "Health Check",
-      cost: 20,
+      cost: 30,
       desc: "ตัดโหนดที่ค้างออกจากพูลอัตโนมัติ ไม่ส่งคำขอเข้าเครื่องที่ดับ"
     },
     {
       id: "cache",
       label: "Edge Caching",
-      cost: 25,
-      desc: "พักหน้าอ่านข้อมูลที่ Edge ลดโหลดหลังบ้านลง ~55%"
+      cost: 30,
+      desc: "พักหน้าอ่านข้อมูลที่ Edge ลดโหลดหลังบ้านลง 50% จำเป็นมากช่วงพีค"
     },
     {
       id: "xff",
       label: "X-Forwarded-For",
-      cost: 15,
+      cost: 20,
       desc: "ส่ง IP จริงของผู้ใช้ต่อให้ระบบตรวจจับ แยกบอทออกจากผู้ใช้จริง"
     },
     {
       id: "rateLimit",
       label: "Rate Limiting",
       cost: 25,
-      desc: "จำกัดบอทที่ 08:59:30 (ต้องมี XFF คู่กัน มิฉะนั้นจะเกิด 429 Self-Ban)"
+      desc: "จำกัดบอทที่บุกเข้ามา (ต้องมี XFF คู่กัน มิฉะนั้นจะเกิด 429 Self-Ban)"
     },
     {
       id: "failover",
@@ -1000,11 +1000,21 @@
       id: "web4",
       label: "เพิ่มโหนด web-4",
       cost: 30,
-      desc: "เพิ่มเซิร์ฟเวอร์สำรองเครื่องที่ 4 (+4 req/s) รับมือช่วงพีค 09:00"
+      desc: "เพิ่มเซิร์ฟเวอร์สำรองเครื่องที่ 4 (+4 req/s) รับมือช่วงพีค 26 req/s"
     }
   ];
 
-  function createCrisisState() {
+  var CRISIS_ACTIONS = [
+    { id: "restart-web", label: "รีสตาร์ท web-*", cost: 6, cooldownSec: 4 },
+    { id: "restart-proxy1", label: "รีสตาร์ท Proxy-1", cost: 8, cooldownSec: 5 },
+    { id: "renew-tls", label: "certbot renew (526)", cost: 4, cooldownSec: 4 },
+    { id: "fix-dns", label: "แก้ DNS -> .10", cost: 5, cooldownSec: 4 },
+    { id: "rollback-nginx", label: "Rollback nginx (502)", cost: 5, cooldownSec: 4 },
+    { id: "tighten-rl", label: "อัปเดตกฎบอท", cost: 6, cooldownSec: 5 }
+  ];
+
+  function createCrisisState(opts) {
+    var rng = opts && typeof opts.random === "function" ? opts.random : Math.random;
     var courses = CRISIS_COURSES.map(function (c) {
       return {
         code: c.code,
@@ -1019,12 +1029,30 @@
       paused: false,
       finished: false,
       elapsed: 0,
-      credits: 120,
+      credits: 55,
       baseRps: 8,
       botFlood: false,
+      botRps: 0,
+      botMutated: false,
+      dnsHijacked: false,
+      nginxBroken: false,
       tlsExpired: false,
       proxy1Online: true,
       webNodes: [true, true, true, false],
+      cooldowns: {
+        "restart-web": 0,
+        "restart-proxy1": 0,
+        "renew-tls": 0,
+        "fix-dns": 0,
+        "rollback-nginx": 0,
+        "tighten-rl": 0
+      },
+      chaosSchedule: {
+        surpriseSec: 48 + Math.floor(rng() * 4),
+        surpriseWebIdx: Math.floor(rng() * 3),
+        aftershockSec: 81 + Math.floor(rng() * 4),
+        aftershockWebIdx: Math.floor(rng() * 3)
+      },
       bought: {
         roundRobin: false,
         healthCheck: false,
@@ -1044,8 +1072,9 @@
         web4: false
       },
       firedEvents: {},
+      pendingAlerts: [],
       logs: [
-        { time: "08:59:00", level: "warn", msg: "ระบบเริ่มต้นใช้แค่ web-1 และไม่มี Proxy สำรอง เตรียมตัวก่อนเปิดลงทะเบียน" }
+        { time: "08:59:00", level: "warn", msg: "เริ่มด้วย 55 เครดิตบน web-1 เครื่องเดียว เลือกเปิด Round Robin แล้วเตรียมรับ 8 ระลอกฉุกเฉิน" }
       ],
       uptimeSum: 0,
       uptimeTicks: 0,
@@ -1073,7 +1102,17 @@
       level: level || "info",
       msg: msg
     });
-    if (c.logs.length > 18) c.logs.pop();
+    if (c.logs.length > 24) c.logs.pop();
+  }
+
+  function pushCrisisAlert(c, severity, title, detail) {
+    if (!c.pendingAlerts) c.pendingAlerts = [];
+    c.pendingAlerts.push({
+      time: formatCrisisClock(c.elapsed),
+      severity: severity || "err",
+      title: title,
+      detail: detail || ""
+    });
   }
 
   function evaluateCrisis(c) {
@@ -1081,13 +1120,30 @@
     var nodeCount = upg.web4 ? 4 : 3;
     var wNodes = c.webNodes || [true, true, true, false];
     var loads = [0, 0, 0, 0];
-    var botRps = c.botFlood ? 16 : 0;
-    var totalIn = (c.baseRps || 8) + botRps;
+    var botRps = c.botFlood ? (c.botRps || 18) : 0;
 
     var selfBanned = c.botFlood && upg.rateLimit && !upg.xff;
-    var rateLimitBlockingBots = c.botFlood && upg.rateLimit && upg.xff;
-    var effectiveIn = rateLimitBlockingBots ? (c.baseRps || 8) : totalIn;
-    var originLoad = upg.cache ? Math.max(1, Math.round(effectiveIn * 0.45 * 10) / 10) : effectiveIn;
+    var rateLimitActive = c.botFlood && upg.rateLimit && upg.xff;
+    var leakedBots = rateLimitActive ? (c.botMutated ? 10 : 0) : botRps;
+    var effectiveIn = (c.baseRps || 8) + leakedBots;
+    var originLoad = upg.cache ? Math.max(1, Math.round(effectiveIn * 0.5 * 10) / 10) : effectiveIn;
+    var activeProxy = c.proxy1Online ? "proxy-1" : "proxy-2";
+
+    if (c.dnsHijacked) {
+      return {
+        statusCode: 0,
+        statusLabel: "Connection Timeout (DNS ชี้ .99)",
+        uptimePct: 0,
+        effectiveIn: effectiveIn,
+        originLoad: originLoad,
+        botRps: botRps,
+        leakedBots: leakedBots,
+        loads: loads,
+        activeProxy: activeProxy,
+        failReason: "DNS A-Record ถูกแก้ชี้ไปที่ 203.0.113.99 กดแก้ DNS กลับ .10 ทันที",
+        cacheStatus: "NONE"
+      };
+    }
 
     if (!c.proxy1Online && !upg.failover) {
       return {
@@ -1097,14 +1153,13 @@
         effectiveIn: effectiveIn,
         originLoad: originLoad,
         botRps: botRps,
+        leakedBots: leakedBots,
         loads: loads,
         activeProxy: "proxy-1",
         failReason: "Proxy-1 หยุดทำงานและยังไม่ได้เปิด Proxy-2 + Keepalived VIP",
         cacheStatus: "NONE"
       };
     }
-
-    var activeProxy = c.proxy1Online ? "proxy-1" : "proxy-2";
 
     if (c.tlsExpired) {
       return {
@@ -1114,9 +1169,26 @@
         effectiveIn: effectiveIn,
         originLoad: originLoad,
         botRps: botRps,
+        leakedBots: leakedBots,
         loads: loads,
         activeProxy: activeProxy,
         failReason: "ใบรับรอง TLS หมดอายุที่ Edge กดซ่อม certbot renew ทันที",
+        cacheStatus: "ERROR"
+      };
+    }
+
+    if (c.nginxBroken) {
+      return {
+        statusCode: 502,
+        statusLabel: "502 Bad Gateway (nginx.conf พัง)",
+        uptimePct: 0,
+        effectiveIn: effectiveIn,
+        originLoad: originLoad,
+        botRps: botRps,
+        leakedBots: leakedBots,
+        loads: loads,
+        activeProxy: activeProxy,
+        failReason: "มีการปล่อย nginx.conf ที่ชี้ไป offline-node:9999 กด Rollback ทันที",
         cacheStatus: "ERROR"
       };
     }
@@ -1129,6 +1201,7 @@
         effectiveIn: effectiveIn,
         originLoad: originLoad,
         botRps: botRps,
+        leakedBots: leakedBots,
         loads: loads,
         activeProxy: activeProxy,
         failReason: "เปิด Rate Limiting โดยไม่มี X-Forwarded-For หลังบ้านเลยแบน IP Proxy แทน",
@@ -1153,6 +1226,7 @@
         effectiveIn: effectiveIn,
         originLoad: originLoad,
         botRps: botRps,
+        leakedBots: leakedBots,
         loads: loads,
         activeProxy: activeProxy,
         failReason: "โหนดหลังบ้านดับทั้งหมด รีสตาร์ทโหนดทันที",
@@ -1177,6 +1251,7 @@
       }
     }
 
+    var mutHint = c.botMutated && rateLimitActive ? " (บอทกลายพันธุ์หลุด +10 req/s กดอัปเดตกฎบอท)" : "";
     var uptimePct = Math.round((okUsers / activeTargets.length) * 100);
     if (okUsers === 0) {
       return {
@@ -1186,11 +1261,12 @@
         effectiveIn: effectiveIn,
         originLoad: originLoad,
         botRps: botRps,
+        leakedBots: leakedBots,
         loads: loads,
         activeProxy: activeProxy,
         failReason: droppedDead && !overloaded
           ? "ส่งคำขอเข้าเครื่องที่ดับอยู่ (web-1/web-2) เพราะยังไม่มี Health Check"
-          : "โหลดเฉลี่ย " + perTarget + " req/s เกินความจุ 4 req/s ต่อเครื่อง",
+          : "โหลดเฉลี่ย " + perTarget + " req/s เกินความจุ 4 req/s ต่อเครื่อง" + mutHint,
         cacheStatus: upg.cache ? "HIT" : "MISS"
       };
     }
@@ -1203,11 +1279,12 @@
         effectiveIn: effectiveIn,
         originLoad: originLoad,
         botRps: botRps,
+        leakedBots: leakedBots,
         loads: loads,
         activeProxy: activeProxy,
         failReason: droppedDead
           ? "มีคำขอบางส่วนหลุดไปโหนดที่ดับเพราะยังไม่เปิด Health Check"
-          : "มีโหนดรับโหลดเกิน 4 req/s บางส่วน",
+          : "มีโหนดรับโหลดเกิน 4 req/s บางส่วน" + mutHint,
         cacheStatus: upg.cache ? "HIT" : "MISS"
       };
     }
@@ -1219,6 +1296,7 @@
       effectiveIn: effectiveIn,
       originLoad: originLoad,
       botRps: botRps,
+      leakedBots: leakedBots,
       loads: loads,
       activeProxy: activeProxy,
       failReason: "",
@@ -1227,7 +1305,7 @@
   }
 
   function sampleCrisisMetric(c, res) {
-    var totalIn = (c.baseRps || 8) + (c.botFlood ? 16 : 0);
+    var totalIn = (c.baseRps || 8) + (res.botRps || 0);
     var err = res.statusCode === 200 ? Math.max(0, 100 - res.uptimePct) : 100;
     var lat = res.statusCode === 0 ? 0 : (res.statusCode !== 200 ? 260 : (c.upgrades.cache ? 20 : 65));
     return {
@@ -1242,6 +1320,7 @@
   function buyOrToggleCrisisUpgrade(c, upgradeId) {
     var def = CRISIS_UPGRADES.filter(function (u) { return u.id === upgradeId; })[0];
     if (!def || c.finished) return { ok: false, reason: "ไม่พบอัปเกรดนี้" };
+    if (c.paused) return { ok: false, reason: "ต้องกดเล่นต่อก่อนจึงจะปรับระบบได้" };
 
     if (!c.bought[upgradeId]) {
       if (c.credits < def.cost) {
@@ -1267,31 +1346,77 @@
 
   function runCrisisAction(c, actionId) {
     if (c.finished) return { ok: false, msg: "จบภารกิจแล้ว" };
+    if (c.paused) return { ok: false, msg: "ต้องกดเล่นต่อก่อนจึงจะซ่อมระบบได้" };
+    var def = CRISIS_ACTIONS.filter(function (a) { return a.id === actionId; })[0];
+    if (!def) return { ok: false, msg: "ไม่รู้จักคำสั่งซ่อม" };
+
+    var upg = c.upgrades || {};
+    var needsFix = false;
+    if (actionId === "restart-web") {
+      needsFix = !c.webNodes[0] || !c.webNodes[1] || !c.webNodes[2] || (upg.web4 && !c.webNodes[3]);
+    } else if (actionId === "restart-proxy1") {
+      needsFix = !c.proxy1Online;
+    } else if (actionId === "renew-tls") {
+      needsFix = !!c.tlsExpired;
+    } else if (actionId === "fix-dns") {
+      needsFix = !!c.dnsHijacked;
+    } else if (actionId === "rollback-nginx") {
+      needsFix = !!c.nginxBroken;
+    } else if (actionId === "tighten-rl") {
+      needsFix = !!(c.botFlood && c.botMutated);
+    }
+
+    if (!needsFix) return { ok: false, msg: "ส่วนนี้ทำงานปกติอยู่แล้ว" };
+
+    var cd = c.cooldowns && c.cooldowns[actionId] ? c.cooldowns[actionId] : 0;
+    if (cd > 0) {
+      return { ok: false, msg: "กำลังคูลดาวน์ รอ " + Math.ceil(cd) + " วินาที" };
+    }
+    if (c.credits < def.cost) {
+      return { ok: false, msg: "เครดิตไม่พอ (ต้องการ " + def.cost + ")" };
+    }
+
+    c.credits -= def.cost;
+    c.cooldowns = c.cooldowns || {};
+    c.cooldowns[actionId] = def.cooldownSec;
+
     if (actionId === "restart-web") {
       c.webNodes[0] = true;
       c.webNodes[1] = true;
       c.webNodes[2] = true;
-      if (c.upgrades.web4) c.webNodes[3] = true;
-      appendCrisisLog(c, "ok", "รีสตาร์ทโหนดหลังบ้านทุกตัวกลับมาออนไลน์");
+      if (upg.web4) c.webNodes[3] = true;
+      appendCrisisLog(c, "ok", "รีสตาร์ทโหนดหลังบ้านทุกตัวกลับมาออนไลน์ (-" + def.cost + ")");
       return { ok: true, msg: "รีสตาร์ทคลัสเตอร์ web-* เรียบร้อย" };
     }
     if (actionId === "restart-proxy1") {
       c.proxy1Online = true;
-      appendCrisisLog(c, "ok", "รีสตาร์ท Proxy-1 กลับมาออนไลน์");
+      appendCrisisLog(c, "ok", "รีสตาร์ท Proxy-1 กลับมาออนไลน์ (-" + def.cost + ")");
       return { ok: true, msg: "Proxy-1 กลับมาทำงานแล้ว" };
     }
     if (actionId === "renew-tls") {
       c.tlsExpired = false;
-      appendCrisisLog(c, "ok", "รัน certbot renew ต่ออายุใบรับรอง TLS สำเร็จ");
+      appendCrisisLog(c, "ok", "รัน certbot renew ต่ออายุใบรับรอง TLS สำเร็จ (-" + def.cost + ")");
       return { ok: true, msg: "ต่ออายุ TLS สำเร็จ (200 OK)" };
     }
-    return { ok: false, msg: "ไม่รู้จักคำสั่งซ่อม" };
+    if (actionId === "fix-dns") {
+      c.dnsHijacked = false;
+      appendCrisisLog(c, "ok", "แก้ DNS A-Record กลับเป็น 203.0.113.10 แล้ว (-" + def.cost + ")");
+      return { ok: true, msg: "แก้ DNS กลับ .10 เรียบร้อย" };
+    }
+    if (actionId === "rollback-nginx") {
+      c.nginxBroken = false;
+      appendCrisisLog(c, "ok", "Rollback nginx.conf สำเร็จ (-" + def.cost + ")");
+      return { ok: true, msg: "Rollback nginx.conf เรียบร้อย" };
+    }
+    c.botMutated = false;
+    appendCrisisLog(c, "ok", "อัปเดตกฎ Rate Limit สกัดบอทกลายพันธุ์แล้ว (-" + def.cost + ")");
+    return { ok: true, msg: "อัปเดตกฎป้องกันบอทแล้ว" };
   }
 
   function gradeCrisis(avgUptime) {
-    if (avgUptime >= 92) return "S";
-    if (avgUptime >= 80) return "A";
-    if (avgUptime >= 65) return "B";
+    if (avgUptime >= 88) return "S";
+    if (avgUptime >= 75) return "A";
+    if (avgUptime >= 60) return "B";
     return "C";
   }
 
@@ -1302,33 +1427,110 @@
     c.elapsed = Math.min(CRISIS_DURATION, c.elapsed + dt);
     var curSec = Math.floor(c.elapsed);
 
-    if (curSec >= 15 && !c.firedEvents.web2Crash) {
+    if (c.cooldowns) {
+      Object.keys(c.cooldowns).forEach(function (k) {
+        c.cooldowns[k] = Math.max(0, (c.cooldowns[k] || 0) - dt);
+      });
+    }
+
+    function pickOnlineWeb(startIdx) {
+      for (var k = 0; k < 3; k += 1) {
+        var idx = (startIdx + k) % 3;
+        if (c.webNodes[idx]) return idx;
+      }
+      return startIdx % 3;
+    }
+
+    if (curSec >= 10 && !c.firedEvents.web2Crash) {
       c.firedEvents.web2Crash = true;
       c.webNodes[1] = false;
-      appendCrisisLog(c, "err", "เหตุฉุกเฉิน: web-2 ค้างหยุดตอบสนอง ควรมี Health Check หรือกดรีสตาร์ทโหนด");
+      appendCrisisLog(c, "err", "ระลอก 1: web-2 ค้างหยุดตอบสนอง");
+      pushCrisisAlert(c, "err", "web-2 ค้างหยุดตอบสนอง", "เปิด Health Check หรือกดรีสตาร์ท web-*");
     }
-    if (curSec >= 30 && !c.firedEvents.botFlood) {
+    if (curSec >= 18 && !c.firedEvents.dnsDrift) {
+      c.firedEvents.dnsDrift = true;
+      c.dnsHijacked = true;
+      c.baseRps = 11;
+      appendCrisisLog(c, "err", "ระลอก 2: DNS A-Record หลุดไป .99 พร้อมทราฟฟิกเพิ่มเป็น 11 req/s");
+      pushCrisisAlert(c, "err", "DNS หลุดชี้ไป .99", "ทราฟฟิกเพิ่มเป็น 11 req/s กดแก้ DNS -> .10");
+    }
+    if (curSec >= 26 && !c.firedEvents.botFlood) {
       c.firedEvents.botFlood = true;
       c.botFlood = true;
-      appendCrisisLog(c, "err", "เหตุฉุกเฉิน: กองทัพบอทลงทะเบียนถล่มเข้ามา +16 req/s");
+      c.botRps = 18;
+      c.botMutated = false;
+      appendCrisisLog(c, "err", "ระลอก 3: บอทลงทะเบียนระลอกแรกบุก +18 req/s");
+      pushCrisisAlert(c, "err", "บอทลงทะเบียนบุก +18 req/s", "ต้องเปิด XFF คู่ Rate Limiting (ไม่งั้นติด 429)");
     }
-    if (curSec >= 50 && !c.firedEvents.tlsExpiry) {
-      c.firedEvents.tlsExpiry = true;
+    if (curSec >= 35 && !c.firedEvents.doubleWebCrash) {
+      c.firedEvents.doubleWebCrash = true;
+      c.webNodes[0] = false;
+      c.webNodes[2] = false;
+      appendCrisisLog(c, "err", "ระลอก 4: web-1 และ web-3 ดับพร้อมกัน");
+      pushCrisisAlert(c, "err", "web-1 และ web-3 ดับพร้อมกัน", "กดรีสตาร์ท web-* ด่วน");
+    }
+    if (curSec >= 44 && !c.firedEvents.tlsAndNginx) {
+      c.firedEvents.tlsAndNginx = true;
       c.tlsExpired = true;
-      appendCrisisLog(c, "err", "เหตุฉุกเฉิน: ใบรับรอง TLS หมดอายุ (526) กดรัน certbot renew ด่วน");
+      c.nginxBroken = true;
+      appendCrisisLog(c, "err", "ระลอก 5: TLS หมดอายุ (526) และ nginx.conf พัง (502) พร้อมกัน");
+      pushCrisisAlert(c, "err", "TLS 526 + nginx.conf 502 ซ้อน", "กดทั้ง certbot renew และ Rollback nginx");
     }
-    if (curSec >= 65 && !c.firedEvents.proxy1Crash) {
-      c.firedEvents.proxy1Crash = true;
+    if (curSec >= 54 && !c.firedEvents.proxyAndMutatedBots) {
+      c.firedEvents.proxyAndMutatedBots = true;
       c.proxy1Online = false;
+      c.botFlood = true;
+      c.botRps = 26;
+      c.botMutated = true;
       appendCrisisLog(c, c.upgrades.failover ? "warn" : "err",
+        "ระลอก 6: Proxy-1 ล่มพร้อมบอทกลายพันธุ์ +26 req/s (หลุดกฎเดิม +10)");
+      pushCrisisAlert(
+        c,
+        c.upgrades.failover ? "warn" : "err",
+        "Proxy-1 ล่ม + บอทกลายพันธุ์ +26 req/s",
         c.upgrades.failover
-          ? "Proxy-1 ดับกะทันหัน แต่ Keepalived สลับ VIP ไป Proxy-2 ทันเวลา"
-          : "เหตุฉุกเฉิน: Proxy-1 ล่ม (SPOF) เว็บดับทั้งระบบ รีบรีสตาร์ทหรือเปิด Proxy-2");
+          ? "Proxy-2 รับช่วงต่อแล้ว กดอัปเดตกฎบอท (+10 หลุด)"
+          : "รีสตาร์ท Proxy-1 หรือเปิด VIP และอัปเดตกฎบอท"
+      );
     }
-    if (curSec >= 78 && !c.firedEvents.peakSurge) {
-      c.firedEvents.peakSurge = true;
-      c.baseRps = 14;
-      appendCrisisLog(c, "warn", "เข้าสู่วินาทีพีค 09:00 ผู้ใช้จริงพุ่งเป็น 14 req/s");
+    if (curSec >= 64 && !c.firedEvents.surgeAndNginx) {
+      c.firedEvents.surgeAndNginx = true;
+      c.baseRps = 16;
+      c.webNodes[1] = false;
+      c.nginxBroken = true;
+      appendCrisisLog(c, "err", "ระลอก 7: พายุรีเฟรช 16 req/s พร้อม web-2 ดับและ nginx.conf พัง");
+      pushCrisisAlert(c, "err", "พายุรีเฟรช 16 req/s + web-2 + 502", "Rollback nginx, รีสตาร์ท web-* และควรมี Cache");
+    }
+    if (curSec >= 74 && !c.firedEvents.finalMeltdown) {
+      c.firedEvents.finalMeltdown = true;
+      c.baseRps = 26;
+      c.dnsHijacked = true;
+      c.tlsExpired = true;
+      c.proxy1Online = false;
+      c.botFlood = true;
+      c.botRps = 30;
+      c.botMutated = true;
+      c.webNodes[0] = false;
+      c.webNodes[2] = false;
+      appendCrisisLog(c, "err", "ระลอก 8: ศึกชี้ชะตา 09:00 (26 req/s) ระบบล่มพร้อมกันหลายชั้น");
+      pushCrisisAlert(c, "critical", "ศึกชี้ชะตา 09:00 (26 req/s)", "DNS, TLS, Proxy-1, บอท และ web-* พังพร้อมกันทุกชั้น");
+    }
+
+    var cs = c.chaosSchedule || {};
+    if (cs.surpriseSec && curSec >= cs.surpriseSec && !c.firedEvents.surpriseOom) {
+      c.firedEvents.surpriseOom = true;
+      var sIdx = pickOnlineWeb(cs.surpriseWebIdx || 0);
+      c.webNodes[sIdx] = false;
+      appendCrisisLog(c, "err", "[เหตุสุ่ม] web-" + (sIdx + 1) + " ค้างจาก OOM Killed กะทันหัน");
+      pushCrisisAlert(c, "err", "[เหตุสุ่ม] web-" + (sIdx + 1) + " OOM Killed", "โหนดดับกะทันหัน ตรวจโหลดและกดรีสตาร์ท web-*");
+    }
+    if (cs.aftershockSec && curSec >= cs.aftershockSec && !c.firedEvents.aftershock) {
+      c.firedEvents.aftershock = true;
+      var aIdx = pickOnlineWeb(cs.aftershockWebIdx || 0);
+      c.webNodes[aIdx] = false;
+      c.nginxBroken = true;
+      appendCrisisLog(c, "err", "[อาฟเตอร์ช็อก] web-" + (aIdx + 1) + " ดับซ้ำพร้อม nginx.conf พัง (502)");
+      pushCrisisAlert(c, "err", "[อาฟเตอร์ช็อก] web-" + (aIdx + 1) + " ดับ + nginx 502", "กด Rollback nginx และรีสตาร์ท web-*");
     }
 
     var res = evaluateCrisis(c);
@@ -1344,8 +1546,14 @@
       c.registeredCount += actualGain;
     }
 
-    if (Math.floor(curSec / 5) > Math.floor(prevSec / 5) && res.uptimePct >= 50) {
-      c.credits += 3;
+    if (Math.floor(curSec / 3) > Math.floor(prevSec / 3)) {
+      if (res.uptimePct === 100) {
+        c.credits += 10;
+      } else if (res.uptimePct >= 50) {
+        c.credits += 6;
+      } else if (c.credits < 12) {
+        c.credits += 4;
+      }
     }
 
     c.metricHistory = pushMetricSample(c.metricHistory, sampleCrisisMetric(c, res), 24);
@@ -1374,7 +1582,10 @@
     var hasWeb4 = !!upg.web4;
     var wNodes = c.webNodes || [true, true, true, false];
     var loads = sim.loads || [0, 0, 0, 0];
-    var totalIn = (c.baseRps || 8) + (c.botFlood ? 16 : 0);
+    var botRps = c.botFlood ? (c.botRps || 18) : 0;
+    var totalIn = (c.baseRps || 8) + botRps;
+    var dnsOk = !c.dnsHijacked;
+    var edgeBlocked = c.dnsHijacked || c.tlsExpired || c.nginxBroken;
 
     var ys = hasWeb4 ? [52, 136, 220, 304] : [74, 180, 286];
     var count = hasWeb4 ? 4 : 3;
@@ -1386,45 +1597,61 @@
       return "ok";
     }
 
+    var clientDnsLabel = c.dnsHijacked
+      ? "DNS .99"
+      : c.botFlood && !(upg.rateLimit && upg.xff)
+        ? "Bot+" + totalIn + " rps"
+        : c.botFlood && c.botMutated && upg.rateLimit && upg.xff
+          ? "Mut+" + totalIn + " rps"
+          : totalIn + " req/s";
+    var clientDnsStatus = c.dnsHijacked
+      ? "error"
+      : (c.botFlood && (!(upg.rateLimit && upg.xff) || c.botMutated)) ? "warn" : "dns";
+
+    var p1Label = !dnsOk ? "Bypassed" : !p1 ? "Offline" : c.tlsExpired ? "526 TLS" : c.nginxBroken ? "502 Nginx" : "VIP .10";
+    var p1Bi = dnsOk && p1 && !c.tlsExpired && !c.nginxBroken;
+    var p2Label = !dnsOk ? (fo ? "VIP Sync" : "Off") : !p1 && fo ? (c.tlsExpired ? "526 TLS" : c.nginxBroken ? "502 Nginx" : "Failover .10") : (fo ? "VIP Sync" : "Off");
+    var p2Bi = dnsOk && !p1 && fo && !c.tlsExpired && !c.nginxBroken;
+
     var edges = [
       {
         from: "client",
         to: "dns",
-        label: c.botFlood && !(upg.rateLimit && upg.xff) ? "Bot+" + totalIn + " rps" : totalIn + " req/s",
-        reverseLabel: "203.0.113.10",
-        status: c.botFlood && !(upg.rateLimit && upg.xff) ? "warn" : "dns",
-        reverseStatus: "dns",
+        label: clientDnsLabel,
+        reverseLabel: c.dnsHijacked ? "203.0.113.99" : "203.0.113.10",
+        status: clientDnsStatus,
+        reverseStatus: c.dnsHijacked ? "error" : "dns",
         bidirectional: true
       },
       {
         from: "dns",
         to: "proxy-1",
-        label: p1 ? (c.tlsExpired ? "526 TLS" : "VIP .10") : "Offline",
-        reverseLabel: p1 && sim.statusCode === 200 ? "200" : "",
-        status: !p1 || c.tlsExpired || sim.statusCode === 429 ? "error" : "ok",
-        dashed: !p1,
-        bidirectional: p1 && !c.tlsExpired
+        label: p1Label,
+        reverseLabel: p1Bi && sim.statusCode === 200 ? "200" : "",
+        status: !dnsOk ? "idle" : (!p1 || c.tlsExpired || c.nginxBroken || sim.statusCode === 429 ? "error" : "ok"),
+        dashed: !dnsOk || !p1,
+        bidirectional: p1Bi
       },
       {
         from: "dns",
         to: "proxy-2",
-        label: !p1 && fo ? "Failover .10" : (fo ? "VIP Sync" : "Off"),
-        status: !p1 && fo && !c.tlsExpired ? "accent" : "idle",
-        dashed: p1 || !fo,
-        bidirectional: !p1 && fo && !c.tlsExpired
+        label: p2Label,
+        status: !dnsOk || p1 || !fo ? "idle" : (c.tlsExpired || c.nginxBroken ? "error" : "accent"),
+        dashed: !dnsOk || p1 || !fo,
+        bidirectional: p2Bi
       }
     ];
 
     var webNodes = [];
     for (var i = 0; i < count; i += 1) {
       var wid = "web-" + (i + 1);
-      var upOk = !!wNodes[i] && loads[i] <= 4 && sim.statusCode === 200;
+      var upOk = !edgeBlocked && !!wNodes[i] && loads[i] <= 4 && sim.statusCode === 200;
       var targeted = upg.roundRobin || i === 0;
       edges.push({
         from: sim.activeProxy,
         to: wid,
-        status: !targeted || sim.statusCode === 0 || c.tlsExpired ? "idle" : webStatus(i),
-        dashed: !targeted || !wNodes[i] || sim.statusCode === 0 || c.tlsExpired,
+        status: c.dnsHijacked ? "idle" : (c.nginxBroken && targeted ? "error" : (!targeted || sim.statusCode === 0 || c.tlsExpired ? "idle" : webStatus(i))),
+        dashed: !targeted || !wNodes[i] || sim.statusCode === 0 || edgeBlocked,
         bidirectional: targeted && upOk
       });
       webNodes.push({
@@ -1440,8 +1667,11 @@
       });
     }
 
-    var p1Sub = c.tlsExpired ? "TLS Expired (526)" : (upg.xff ? "XFF: ON" : "XFF: OFF");
-    if (upg.rateLimit) p1Sub += " · RL";
+    var p1Sub = c.tlsExpired
+      ? "TLS Expired (526)"
+      : c.nginxBroken
+        ? "502 Bad proxy_pass"
+        : (upg.xff ? "XFF: ON" : "XFF: OFF") + (upg.rateLimit ? (c.botMutated ? " · RL!" : " · RL") : "");
 
     return {
       idPrefix: "crisis",
@@ -1452,15 +1682,15 @@
           y: 92,
           label: c.botFlood ? "ผู้ใช้ + บอท" : "ผู้ใช้ลงทะเบียน",
           sub: totalIn + " req/s",
-          status: c.botFlood && !(upg.rateLimit && upg.xff) ? "error" : "ok"
+          status: c.botFlood && (!(upg.rateLimit && upg.xff) || c.botMutated) ? "error" : "ok"
         },
         {
           id: "dns",
           x: 98,
           y: 266,
           label: "DNS -> VIP",
-          sub: "203.0.113.10",
-          status: "ok"
+          sub: c.dnsHijacked ? "-> 203.0.113.99" : "203.0.113.10",
+          status: c.dnsHijacked ? "error" : "ok"
         },
         {
           id: "proxy-1",
@@ -1468,7 +1698,7 @@
           y: 96,
           label: p1 ? "Proxy-1 (เปิด)" : "Proxy-1 (ดับ)",
           sub: p1Sub,
-          status: p1 ? (sim.statusCode === 429 || sim.statusCode === 526 ? "error" : "accent") : "error",
+          status: p1 ? (sim.statusCode === 429 || sim.statusCode === 526 || sim.statusCode === 502 ? "error" : "accent") : "error",
           clickable: true
         },
         {
@@ -1477,7 +1707,7 @@
           y: 262,
           label: fo ? (p1 ? "Proxy-2 (สำรอง)" : "Proxy-2 (VIP)") : "Proxy-2 (ปิด)",
           sub: "10.0.1.3 Keepalived",
-          status: !fo ? "idle" : (p1 ? "ok" : (c.tlsExpired ? "error" : "accent"))
+          status: !fo ? "idle" : (p1 ? "ok" : (c.tlsExpired || c.nginxBroken ? "error" : "accent"))
         }
       ].concat(webNodes),
       edges: edges
@@ -1488,10 +1718,13 @@
     var sim = evaluateCrisis(c);
     var upg = c.upgrades || {};
     var nodeCount = upg.web4 ? 4 : 3;
+    if (c.dnsHijacked) {
+      return [{ path: ["client", "dns"], color: "error", rateMs: 650, bounceAtEnd: true }];
+    }
     if (sim.statusCode === 0) {
       return [{ path: ["client", "dns", "proxy-1"], color: "error", rateMs: 740, bounceAtEnd: true }];
     }
-    if (c.tlsExpired || sim.statusCode === 429) {
+    if (c.tlsExpired || c.nginxBroken || sim.statusCode === 429) {
       return [{ path: ["client", "dns", sim.activeProxy], color: "error", rateMs: 680, bounceAtEnd: true }];
     }
     var streams = [];
@@ -1514,7 +1747,9 @@
       streams.push({ path: ["client", "dns", sim.activeProxy], color: "error", rateMs: 720, bounceAtEnd: true });
     }
     if (c.botFlood) {
-      if (upg.rateLimit && upg.xff) {
+      if (upg.rateLimit && upg.xff && c.botMutated) {
+        streams.push({ path: ["client", "dns", sim.activeProxy, "web-1"], color: "error", rateMs: 420, speedMs: 240, bounceAtEnd: true });
+      } else if (upg.rateLimit && upg.xff) {
         streams.push({ path: ["client", "dns", sim.activeProxy], color: "warn", rateMs: 440, speedMs: 240, bounceAtEnd: true });
       } else if (!upg.rateLimit) {
         streams.push({ path: ["client", "dns", sim.activeProxy, "web-1"], color: "error", rateMs: 420, speedMs: 240, bounceAtEnd: true });
@@ -1532,6 +1767,7 @@
     CRISIS_DURATION: CRISIS_DURATION,
     CRISIS_COURSES: CRISIS_COURSES,
     CRISIS_UPGRADES: CRISIS_UPGRADES,
+    CRISIS_ACTIONS: CRISIS_ACTIONS,
     createCrisisState: createCrisisState,
     formatCrisisClock: formatCrisisClock,
     evaluateCrisis: evaluateCrisis,
