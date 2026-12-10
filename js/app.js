@@ -4,6 +4,7 @@
   var DATA = global.GAME_DATA;
   var TOPO = global.TopologyRenderer;
   var BROWSER = global.BrowserPreview;
+  var FEAT = global.GameFeatures || null;
   var SOUND = global.SoundEngine || {
     setEnabled: function () {},
     isEnabled: function () { return false; },
@@ -42,6 +43,103 @@
     "</svg>";
 
   var dnsUiStateByPanel = {};
+  var metricsHistory = [];
+  var metricsTickSeed = 0;
+  var metricsIntervalId = null;
+  var xrayStepIdx = 0;
+  var xrayAutoId = null;
+  var crisisState = null;
+  var crisisIntervalId = null;
+  var crisisGuideOpen = true;
+  var s0TourIdx = 0;
+  var s0TourSpotlightOn = false;
+  var S0_TOUR_HIGHLIGHT_IDS = [
+    "stage-svg-frame",
+    "tab-monitor-browser",
+    "tab-monitor-trace",
+    "tab-monitor-metrics",
+    "tab-monitor-xray",
+    "topbar-menu-wrap"
+  ];
+  var S0_TOOL_TOUR = [
+    {
+      shortLabel: "แผนผัง",
+      title: "1. แผนผังเครือข่าย (Topology Diagram)",
+      where: "มุมบนซ้ายของหน้าจอ",
+      desc: "แสดงเส้นทางแพ็กเก็ต ลูกศรไป-กลับ และสถานะของแต่ละเครื่อง สีเขียวคือปกติ สีเหลืองคือเตือน ส่วนสีแดงคือล่มหรือถูกบล็อก",
+      when: "ใช้มองภาพรวมทุกด่าน บางด่านคลิกที่เครื่องบนแผนผังเพื่อจำลองการดับหรือเปิดได้ด้วย",
+      targetId: "stage-svg-frame",
+      monitorTab: null
+    },
+    {
+      shortLabel: "เว็บจำลอง",
+      title: "2. มินิเบราว์เซอร์ (เว็บจำลอง)",
+      where: "แท็บแรกใต้แผนผังฝั่งซ้าย",
+      desc: "จำลองการเปิดหน้า rank0tech.ac.th, library หรือ reg พร้อมรหัสตอบกลับจริง เช่น 200 OK, 404, 502, 503 หรือ Timeout",
+      when: "ใช้ทดสอบผลลัพธ์จากฝั่งผู้ใช้จริงหลังแก้ค่าหรือกดทำให้ระบบพัง พร้อมปุ่มขยายเว็บ",
+      targetId: "tab-monitor-browser",
+      monitorTab: "browser"
+    },
+    {
+      shortLabel: "Trace/Feed",
+      title: "3. Network Trace และ Live Feed",
+      where: "แท็บที่ 2 และ 3 ใต้แผนผัง",
+      desc: "Network Trace เก็บบันทึกทุกคำขอพร้อม Cache และ XFF ส่วน Live Feed แสดงเสียงตอบรับและแจ้งเตือนเหตุการณ์สด",
+      when: "ใช้เช็กหลักฐานการยิงคำขอและดูผลกระทบต่อผู้ใช้ในระบบ",
+      targetId: "tab-monitor-trace",
+      monitorTab: "trace"
+    },
+    {
+      shortLabel: "กราฟสด",
+      title: "4. กราฟสด (Live Metrics)",
+      where: "แท็บที่ 4 ใต้แผนผัง",
+      desc: "แสดงกราฟเส้นย้อนหลังของปริมาณทราฟฟิก (RPS), อัตราความผิดพลาด (Error Rate %) และความหน่วง (Latency ms)",
+      when: "ใช้จับจังหวะช่วงที่ทราฟฟิกพุ่งสูงหรือเว็บเริ่มค้างระหว่างการทดสอบ",
+      targetId: "tab-monitor-metrics",
+      monitorTab: "metrics"
+    },
+    {
+      shortLabel: "X-Ray",
+      title: "5. Packet X-Ray",
+      where: "แท็บที่ 5 ใต้แผนผัง (หรือปุ่มบนหัวแผนผัง)",
+      desc: "ผ่าดูแพ็กเก็ตทีละช่วง (Hop 1 ถึงปลายทาง) พร้อมไฮไลต์เส้นที่กำลังวิ่งบนแผนผัง และดู Header อย่าง Host กับ X-Forwarded-For",
+      when: "ใช้ตอนสงสัยว่าแพ็กเก็ตหลงไปติดอยู่ช่วงไหนหรือโดน Proxy แปลงค่าอะไรระหว่างทาง",
+      targetId: "tab-monitor-xray",
+      monitorTab: "xray"
+    },
+    {
+      shortLabel: "เมนูบน",
+      title: "6. แถบด่านและเมนูบนขวา",
+      where: "แถบด้านบนสุดของหน้าเว็บ",
+      desc: "รวมเลขด่าน 0–6 หลอดระดับ XP (เอาเมาส์ชี้เพื่อดูรายละเอียด) และปุ่มเมนูสำหรับเข้าแผนที่ เคสปริศนา โหมด 90 วินาที บันทึกเว็บล่ม และคำศัพท์",
+      when: "ใช้สลับโหมด เปิดทบทวนบันทึกเว็บล่ม หรือเช็กความหมายศัพท์เทคนิคได้ทุกเวลา",
+      targetId: "topbar-menu-wrap",
+      monitorTab: null
+    }
+  ];
+
+  function clearStage0TourHighlight() {
+    S0_TOUR_HIGHLIGHT_IDS.forEach(function (id) {
+      var el = byId(id);
+      if (el && el.classList) el.classList.remove("is-tour-highlight");
+    });
+  }
+
+  function applyStage0TourHighlight(idx) {
+    clearStage0TourHighlight();
+    if (!s0TourSpotlightOn || state.view !== "stage") return;
+    var item = S0_TOOL_TOUR[idx];
+    if (!item) return;
+    if (item.monitorTab) {
+      state.monitorTab = item.monitorTab;
+      renderMonitorTabs();
+      renderXrayAndMetricsForCurrent(null, true);
+    }
+    var target = byId(item.targetId);
+    if (target && target.classList) {
+      target.classList.add("is-tour-highlight");
+    }
+  }
 
   var memoryFallback = false;
   var simIntervalId = null;
@@ -788,6 +886,7 @@
       xp: 0,
       awardedXpKeys: {},
       lastRankIndex: 0,
+      crisisBest: null,
       currentStageIndex: 0,
       activeSubPage: 0,
       browserHost: "rank0tech.ac.th",
@@ -2710,6 +2809,7 @@
           .join("") +
         "</div>";
     }
+    renderXrayAndMetricsForCurrent(res, false);
     updateTopbarLogbookCount();
   }
 
@@ -2983,6 +3083,120 @@
     return s6Streams;
   }
 
+  function stopXrayAuto() {
+    if (xrayAutoId !== null) {
+      global.clearInterval(xrayAutoId);
+      xrayAutoId = null;
+    }
+  }
+
+  function stopMetricsLoop() {
+    if (metricsIntervalId !== null) {
+      global.clearInterval(metricsIntervalId);
+      metricsIntervalId = null;
+    }
+  }
+
+  function ensureMetricsLoop() {
+    stopMetricsLoop();
+    if (state.view !== "stage" && state.view !== "incidents") return;
+    metricsIntervalId = global.setInterval(function () {
+      if (document.hidden) return;
+      if (state.view !== "stage" && state.view !== "incidents") {
+        stopMetricsLoop();
+        return;
+      }
+      var res = BROWSER.evaluate(state);
+      renderXrayAndMetricsForCurrent(res, false);
+    }, 2000);
+  }
+
+  function renderXrayAndMetricsForCurrent(evalRes, skipSample) {
+    if (!FEAT) return;
+    var isSandbox = state.view === "sandbox";
+    var isInc = state.view === "incidents";
+    if (isSandbox) return;
+    var res = evalRes || BROWSER.evaluate(state);
+
+    if (!skipSample) {
+      metricsTickSeed += 1;
+      var smp = FEAT.sampleLiveMetrics(state, res, metricsTickSeed);
+      metricsHistory = FEAT.pushMetricSample(metricsHistory, smp, 24);
+    }
+
+    var metricsMount = byId(isInc ? "inc-metrics-mount" : "metrics-chart-mount");
+    if (metricsMount) {
+      FEAT.renderMetricsPanel(metricsMount, metricsHistory, {
+        title: isInc ? "ค่าสถานะคลัสเตอร์แบบเรียลไทม์ (เคสปัจจุบัน)" : "ค่าสถานะระบบแบบเรียลไทม์"
+      });
+    }
+
+    var xrayMount = byId(isInc ? "inc-xray-mount" : "packet-xray-mount");
+    var steps = FEAT.buildPacketXraySteps(state, res, isInc ? "incident" : "stage");
+    if (!steps.length) {
+      xrayStepIdx = 0;
+    } else if (xrayStepIdx >= steps.length) {
+      xrayStepIdx = steps.length - 1;
+    } else if (xrayStepIdx < 0) {
+      xrayStepIdx = 0;
+    }
+
+    if (xrayMount) {
+      FEAT.renderPacketXray(xrayMount, steps, xrayStepIdx, { autoPlaying: xrayAutoId !== null });
+      xrayMount.querySelectorAll("[data-xray-step]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          SOUND.playClick();
+          stopXrayAuto();
+          xrayStepIdx = parseInt(btn.getAttribute("data-xray-step"), 10) || 0;
+          renderXrayAndMetricsForCurrent(res, true);
+        });
+      });
+      xrayMount.querySelectorAll("[data-xray-action]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var act = btn.getAttribute("data-xray-action");
+          SOUND.playClick();
+          if (act === "prev") {
+            stopXrayAuto();
+            xrayStepIdx = Math.max(0, xrayStepIdx - 1);
+            renderXrayAndMetricsForCurrent(res, true);
+          } else if (act === "next") {
+            stopXrayAuto();
+            xrayStepIdx = Math.min(Math.max(0, steps.length - 1), xrayStepIdx + 1);
+            renderXrayAndMetricsForCurrent(res, true);
+          } else if (act === "auto") {
+            if (xrayAutoId !== null) {
+              stopXrayAuto();
+              renderXrayAndMetricsForCurrent(res, true);
+            } else {
+              xrayAutoId = global.setInterval(function () {
+                if (document.hidden) return;
+                var curRes = BROWSER.evaluate(state);
+                var curSteps = FEAT.buildPacketXraySteps(state, curRes, state.view === "incidents" ? "incident" : "stage");
+                if (!curSteps.length) {
+                  stopXrayAuto();
+                  return;
+                }
+                xrayStepIdx = (xrayStepIdx + 1) % curSteps.length;
+                renderXrayAndMetricsForCurrent(curRes, true);
+              }, 1500);
+              renderXrayAndMetricsForCurrent(res, true);
+            }
+          }
+        });
+      });
+    }
+
+    var svgEl = byId(isInc ? "incident-topology-svg" : "topology-svg");
+    var isXrayTab = isInc ? state.incMonitorTab === "xray" : state.monitorTab === "xray";
+    if (svgEl) {
+      if (isXrayTab && steps[xrayStepIdx] && TOPO.highlightHop) {
+        TOPO.highlightHop(svgEl, steps[xrayStepIdx].from, steps[xrayStepIdx].to);
+      } else if (TOPO.clearHighlight) {
+        TOPO.clearHighlight(svgEl);
+      }
+    }
+  }
+
   function refreshVisualMonitors() {
     var res = BROWSER.evaluate(state);
     var isSandbox = state.view === "sandbox";
@@ -3123,6 +3337,7 @@
     var nav = byId("stage-stepper");
     var mapTopBtn = byId("btn-map");
     var menuIncBtn = byId("btn-menu-incidents");
+    var menuCrisisBtn = byId("btn-menu-crisis");
     var canNavigate = state.disclaimerAccepted && state.preTestStatus !== "pending";
     if (mapTopBtn) {
       mapTopBtn.disabled = !canNavigate;
@@ -3131,6 +3346,10 @@
     if (menuIncBtn) {
       menuIncBtn.disabled = !canNavigate;
       menuIncBtn.classList.toggle("is-active", state.view === "incidents");
+    }
+    if (menuCrisisBtn) {
+      menuCrisisBtn.disabled = !canNavigate;
+      menuCrisisBtn.classList.toggle("is-active", state.view === "crisis");
     }
     if (!nav) return;
 
@@ -3284,7 +3503,7 @@
     state.view = nextView;
     saveState();
     setTopbarMenuOpen(false);
-    ["landing", "map", "pretest", "stage", "summary", "sandbox", "incidents"].forEach(function (v) {
+    ["landing", "map", "pretest", "stage", "summary", "sandbox", "incidents", "crisis"].forEach(function (v) {
       var sec = byId("view-" + v);
       if (sec) sec.hidden = v !== nextView;
     });
@@ -3299,9 +3518,17 @@
       focusBtn.setAttribute("aria-pressed", "false");
     }
     stopSimulationLoop();
+    stopMetricsLoop();
+    stopXrayAuto();
+    stopCrisisLoop();
+    s0TourSpotlightOn = false;
+    clearStage0TourHighlight();
+    metricsHistory = [];
+    xrayStepIdx = 0;
     TOPO.stopAmbientFlow(byId("topology-svg"));
     TOPO.stopAmbientFlow(byId("sandbox-topology-svg"));
     TOPO.stopAmbientFlow(byId("incident-topology-svg"));
+    TOPO.stopAmbientFlow(byId("crisis-topology-svg"));
     renderStepper();
     renderXpHud();
     renderSoundToggle();
@@ -3313,9 +3540,15 @@
     else if (nextView === "stage") {
       renderStageShell();
       ensureSimulationLoop();
+      ensureMetricsLoop();
     } else if (nextView === "summary") renderSummary();
     else if (nextView === "sandbox") renderSandbox();
-    else if (nextView === "incidents") renderIncidentsView();
+    else if (nextView === "incidents") {
+      renderIncidentsView();
+      ensureMetricsLoop();
+    } else if (nextView === "crisis") {
+      renderCrisisView();
+    }
   }
 
   function renderCampaignMap() {
@@ -3357,6 +3590,7 @@
         "/" +
         incList.length +
         ")</button>" +
+        '<button type="button" class="btn btn-secondary btn-sm" id="map-btn-crisis">วันลงทะเบียน 90 วิ</button>' +
         '<button type="button" class="btn btn-secondary btn-sm" id="map-btn-summary" ' +
         (allDone ? "" : "disabled") +
         ">สรุปผล &amp; Post-Test</button>" +
@@ -3366,6 +3600,7 @@
         "</div>";
 
       var incBtn = banner.querySelector("#map-btn-incidents");
+      var crisisMapBtn = banner.querySelector("#map-btn-crisis");
       var sumBtn = banner.querySelector("#map-btn-summary");
       var sbBtn = banner.querySelector("#map-btn-sandbox");
       if (incBtn) {
@@ -3373,6 +3608,12 @@
           SOUND.playClick();
           state.activeIncidentId = null;
           setView("incidents");
+        });
+      }
+      if (crisisMapBtn) {
+        crisisMapBtn.addEventListener("click", function () {
+          SOUND.playClick();
+          setView("crisis");
         });
       }
       if (sumBtn) {
@@ -3735,12 +3976,17 @@
     var tabB = byId("tab-monitor-browser");
     var tabT = byId("tab-monitor-trace");
     var tabF = byId("tab-monitor-feed");
+    var tabM = byId("tab-monitor-metrics");
+    var tabX = byId("tab-monitor-xray");
     var mB = byId("mini-browser-mount");
     var mT = byId("network-trace-mount");
     var mF = byId("campus-feed-mount");
+    var mM = byId("metrics-chart-mount");
+    var mX = byId("packet-xray-mount");
     var expandBtn = byId("btn-browser-expand");
+    var xrayHeaderBtn = byId("btn-xray-stage");
     var activeTab = state.monitorTab || "browser";
-    if (activeTab !== "browser" && activeTab !== "trace" && activeTab !== "feed") {
+    if (activeTab !== "browser" && activeTab !== "trace" && activeTab !== "feed" && activeTab !== "metrics" && activeTab !== "xray") {
       activeTab = "browser";
     }
     if (tabB) {
@@ -3755,20 +4001,42 @@
       tabF.classList.toggle("is-active", activeTab === "feed");
       tabF.setAttribute("aria-selected", String(activeTab === "feed"));
     }
+    if (tabM) {
+      tabM.classList.toggle("is-active", activeTab === "metrics");
+      tabM.setAttribute("aria-selected", String(activeTab === "metrics"));
+    }
+    if (tabX) {
+      tabX.classList.toggle("is-active", activeTab === "xray");
+      tabX.setAttribute("aria-selected", String(activeTab === "xray"));
+    }
+    if (xrayHeaderBtn) {
+      xrayHeaderBtn.setAttribute("aria-pressed", String(activeTab === "xray"));
+      xrayHeaderBtn.textContent = activeTab === "xray" ? "ปิด X-Ray" : "Packet X-Ray";
+    }
     if (mB) mB.hidden = activeTab !== "browser";
     if (mT) mT.hidden = activeTab !== "trace";
     if (mF) mF.hidden = activeTab !== "feed";
+    if (mM) mM.hidden = activeTab !== "metrics";
+    if (mX) mX.hidden = activeTab !== "xray";
     if (expandBtn) expandBtn.hidden = activeTab !== "browser";
+    if (activeTab !== "xray") stopXrayAuto();
   }
 
   function renderIncMonitorTabs() {
     var tabB = byId("tab-inc-monitor-browser");
     var tabT = byId("tab-inc-monitor-trace");
+    var tabM = byId("tab-inc-monitor-metrics");
+    var tabX = byId("tab-inc-monitor-xray");
     var mB = byId("inc-browser-mount");
     var mT = byId("inc-trace-mount");
+    var mM = byId("inc-metrics-mount");
+    var mX = byId("inc-xray-mount");
     var expandBtn = byId("btn-inc-browser-expand");
+    var xrayHeaderBtn = byId("btn-xray-inc");
     var activeTab = state.incMonitorTab || "browser";
-    if (activeTab !== "browser" && activeTab !== "trace") activeTab = "browser";
+    if (activeTab !== "browser" && activeTab !== "trace" && activeTab !== "metrics" && activeTab !== "xray") {
+      activeTab = "browser";
+    }
     if (tabB) {
       tabB.classList.toggle("is-active", activeTab === "browser");
       tabB.setAttribute("aria-selected", String(activeTab === "browser"));
@@ -3777,9 +4045,24 @@
       tabT.classList.toggle("is-active", activeTab === "trace");
       tabT.setAttribute("aria-selected", String(activeTab === "trace"));
     }
+    if (tabM) {
+      tabM.classList.toggle("is-active", activeTab === "metrics");
+      tabM.setAttribute("aria-selected", String(activeTab === "metrics"));
+    }
+    if (tabX) {
+      tabX.classList.toggle("is-active", activeTab === "xray");
+      tabX.setAttribute("aria-selected", String(activeTab === "xray"));
+    }
+    if (xrayHeaderBtn) {
+      xrayHeaderBtn.setAttribute("aria-pressed", String(activeTab === "xray"));
+      xrayHeaderBtn.textContent = activeTab === "xray" ? "ปิด X-Ray" : "Packet X-Ray";
+    }
     if (mB) mB.hidden = activeTab !== "browser";
     if (mT) mT.hidden = activeTab !== "trace";
+    if (mM) mM.hidden = activeTab !== "metrics";
+    if (mX) mX.hidden = activeTab !== "xray";
     if (expandBtn) expandBtn.hidden = activeTab !== "browser";
+    if (activeTab !== "xray") stopXrayAuto();
   }
 
   function renderSubstepPills(stage) {
@@ -4124,6 +4407,10 @@
     renderSubstepPills(stage);
 
     var sub = stage.subPages[state.activeSubPage];
+    if (stage.id !== "stage-0" || !sub || sub.id !== "intro") {
+      s0TourSpotlightOn = false;
+      clearStage0TourHighlight();
+    }
     var body = byId("stage-page-content");
     if (!body) return;
     body.innerHTML = "";
@@ -4609,16 +4896,72 @@
       body.appendChild(flow);
 
       var tour = document.createElement("div");
-      tour.className = "ctrl-card";
-      tour.innerHTML =
-        '<div class="mission-head"><span>รู้จักหน้าจอของเกม</span></div>' +
-        '<ul class="intro-steps">' +
-        "<li><strong>แผนผังเครือข่าย</strong><span class=\"muted-text\"> : ภาพเครื่องต่าง ๆ พร้อมลูกศรทิศทางไป-กลับ สีเขียว = ปกติ สีแดง = มีปัญหา</span></li>" +
-        "<li><strong>มินิเบราว์เซอร์ &amp; Network Trace</strong><span class=\"muted-text\"> : ดูหน้าเว็บมหาลัย รหัส HTTP และ Header จริง</span></li>" +
-        "<li><strong>เทอร์มินัล</strong><span class=\"muted-text\"> : ช่องพิมพ์คำสั่งเครือข่าย จะได้ลองในหน้าถัดไป</span></li>" +
-        "<li><strong>ปุ่มขอคำใบ้</strong><span class=\"muted-text\"> : ติดตรงไหนกดได้เลย ไม่เสียคะแนน</span></li>" +
-        "</ul>";
+      tour.id = "s0-tool-tour";
+      tour.className = "ctrl-card s0-tour-card";
+
+      function renderTourCard() {
+        var idx = Math.max(0, Math.min(S0_TOOL_TOUR.length - 1, s0TourIdx));
+        s0TourIdx = idx;
+        var item = S0_TOOL_TOUR[idx];
+        var pillsHtml = S0_TOOL_TOUR.map(function (t, ti) {
+          var cls = "s0-tour-pill" + (ti === idx ? " is-active" : "");
+          return '<button type="button" class="' + cls + '" data-s0-tour-idx="' + ti + '">' + escapeHtml(t.shortLabel) + "</button>";
+        }).join("");
+        var spotLabel = s0TourSpotlightOn ? "ปิดกรอบไฮไลต์" : "ชี้ตำแหน่งบนจอ";
+
+        tour.innerHTML =
+          '<div class="s0-tour-head">' +
+            '<div class="mission-head"><span>คู่มือรู้จักเครื่องมือบนหน้าจอ</span></div>' +
+            '<span class="crisis-sec-hint">' + (idx + 1) + " / " + S0_TOOL_TOUR.length + "</span>" +
+          "</div>" +
+          '<div class="s0-tour-pills">' + pillsHtml + "</div>" +
+          '<div class="s0-tour-panel">' +
+            '<span class="s0-tour-meta">ตำแหน่ง: ' + escapeHtml(item.where) + "</span>" +
+            "<strong>" + escapeHtml(item.title) + "</strong>" +
+            "<span>" + escapeHtml(item.desc) + "</span>" +
+            '<p class="s0-tour-when"><strong>ใช้เมื่อไร:</strong> ' + escapeHtml(item.when) + "</p>" +
+          "</div>" +
+          '<div class="s0-tour-nav">' +
+            '<button type="button" class="btn btn-ghost btn-xs" data-s0-tour-act="toggle">' + spotLabel + "</button>" +
+            '<div class="s0-tour-btns">' +
+              '<button type="button" class="btn btn-ghost btn-xs" data-s0-tour-act="prev"' + (idx <= 0 ? " disabled" : "") + ">ก่อนหน้า</button>" +
+              '<button type="button" class="btn btn-secondary btn-xs" data-s0-tour-act="next"' + (idx >= S0_TOOL_TOUR.length - 1 ? " disabled" : "") + ">ถัดไป</button>" +
+            "</div>" +
+          "</div>" +
+          '<p class="s0-tour-footnote">หมายเหตุ: เครื่องมือเฉพาะทางอย่างแผง DNS (ด่าน 1) และตัวแก้ Nginx (ด่าน 4) จะโผล่พร้อมคำอธิบายเมื่อถึงด่านนั้น</p>';
+
+        tour.querySelectorAll("[data-s0-tour-idx]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            SOUND.playClick();
+            s0TourIdx = parseInt(btn.getAttribute("data-s0-tour-idx"), 10) || 0;
+            s0TourSpotlightOn = true;
+            renderTourCard();
+            applyStage0TourHighlight(s0TourIdx);
+          });
+        });
+
+        tour.querySelectorAll("[data-s0-tour-act]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var act = btn.getAttribute("data-s0-tour-act");
+            SOUND.playClick();
+            if (act === "prev") {
+              s0TourIdx = Math.max(0, s0TourIdx - 1);
+              s0TourSpotlightOn = true;
+            } else if (act === "next") {
+              s0TourIdx = Math.min(S0_TOOL_TOUR.length - 1, s0TourIdx + 1);
+              s0TourSpotlightOn = true;
+            } else if (act === "toggle") {
+              s0TourSpotlightOn = !s0TourSpotlightOn;
+            }
+            renderTourCard();
+            applyStage0TourHighlight(s0TourIdx);
+          });
+        });
+      }
+
+      renderTourCard();
       body.appendChild(tour);
+      applyStage0TourHighlight(s0TourIdx);
 
       var watchBtn = flow.querySelector("#btn-s0-watch");
       if (watchBtn) {
@@ -4640,6 +4983,14 @@
     }
 
     if (sub.id === "terminal") {
+      var termGuide = document.createElement("div");
+      termGuide.id = "s0-terminal-guide";
+      termGuide.className = "ctrl-card";
+      termGuide.innerHTML =
+        '<div class="mission-head"><span>วิธีใช้เทอร์มินัลและปุ่มช่วย</span></div>' +
+        '<p class="muted-text">1. กดบล็อกคำสั่งด้านล่างเพื่อประกอบคำสั่งแบบไม่ต้องจำ หรือพิมพ์เองแล้วกด Enter / ปุ่ม รัน ได้เลย<br>2. หากติดขัดกดปุ่ม ขอคำใบ้ ได้ไม่เสียคะแนน และกด รีเซ็ตด่าน ด้านล่างได้ตลอดหากอยากลองใหม่</p>';
+      body.appendChild(termGuide);
+
       var nextTip = !done0["obj-0-nslookup"]
         ? "ลองคำสั่งแรก: กดบล็อก nslookup แล้วกดบล็อก rank0tech.ac.th จากนั้นกดปุ่ม 'รัน'"
         : !done0["obj-0-ping"]
@@ -6717,6 +7068,37 @@
       });
     }
 
+    var menuCrisisBtn = byId("btn-menu-crisis");
+    if (menuCrisisBtn) {
+      menuCrisisBtn.addEventListener("click", function () {
+        if (!state.disclaimerAccepted || state.preTestStatus === "pending") return;
+        SOUND.playClick();
+        setView("crisis");
+      });
+    }
+
+    var xrayStageBtn = byId("btn-xray-stage");
+    if (xrayStageBtn) {
+      xrayStageBtn.addEventListener("click", function () {
+        SOUND.playClick();
+        state.monitorTab = state.monitorTab === "xray" ? "browser" : "xray";
+        saveState();
+        renderMonitorTabs();
+        renderXrayAndMetricsForCurrent(null, true);
+      });
+    }
+
+    var xrayIncBtn = byId("btn-xray-inc");
+    if (xrayIncBtn) {
+      xrayIncBtn.addEventListener("click", function () {
+        SOUND.playClick();
+        state.incMonitorTab = state.incMonitorTab === "xray" ? "browser" : "xray";
+        saveState();
+        renderIncMonitorTabs();
+        renderXrayAndMetricsForCurrent(null, true);
+      });
+    }
+
     var focusDiagBtn = byId("btn-focus-diagram");
     if (focusDiagBtn) {
       focusDiagBtn.addEventListener("click", function () {
@@ -6891,11 +7273,14 @@
     var tabB = byId("tab-monitor-browser");
     var tabT = byId("tab-monitor-trace");
     var tabF = byId("tab-monitor-feed");
+    var tabM = byId("tab-monitor-metrics");
+    var tabX = byId("tab-monitor-xray");
     if (tabB) {
       tabB.addEventListener("click", function () {
         state.monitorTab = "browser";
         saveState();
         renderMonitorTabs();
+        renderXrayAndMetricsForCurrent(null, true);
       });
     }
     if (tabT) {
@@ -6903,6 +7288,7 @@
         state.monitorTab = "trace";
         saveState();
         renderMonitorTabs();
+        renderXrayAndMetricsForCurrent(null, true);
       });
     }
     if (tabF) {
@@ -6910,6 +7296,23 @@
         state.monitorTab = "feed";
         saveState();
         renderMonitorTabs();
+        renderXrayAndMetricsForCurrent(null, true);
+      });
+    }
+    if (tabM) {
+      tabM.addEventListener("click", function () {
+        state.monitorTab = "metrics";
+        saveState();
+        renderMonitorTabs();
+        renderXrayAndMetricsForCurrent(null, true);
+      });
+    }
+    if (tabX) {
+      tabX.addEventListener("click", function () {
+        state.monitorTab = "xray";
+        saveState();
+        renderMonitorTabs();
+        renderXrayAndMetricsForCurrent(null, true);
       });
     }
 
@@ -7149,6 +7552,8 @@
     });
     var incMonB = byId("tab-inc-monitor-browser");
     var incMonT = byId("tab-inc-monitor-trace");
+    var incMonM = byId("tab-inc-monitor-metrics");
+    var incMonX = byId("tab-inc-monitor-xray");
     var incMonExp = byId("btn-inc-browser-expand");
     if (incMonB) {
       incMonB.addEventListener("click", function () {
@@ -7156,6 +7561,7 @@
         state.incMonitorTab = "browser";
         saveState();
         renderIncMonitorTabs();
+        renderXrayAndMetricsForCurrent(null, true);
       });
     }
     if (incMonT) {
@@ -7170,6 +7576,24 @@
         saveState();
         renderIncMonitorTabs();
         refreshVisualMonitors();
+      });
+    }
+    if (incMonM) {
+      incMonM.addEventListener("click", function () {
+        SOUND.playClick();
+        state.incMonitorTab = "metrics";
+        saveState();
+        renderIncMonitorTabs();
+        renderXrayAndMetricsForCurrent(null, true);
+      });
+    }
+    if (incMonX) {
+      incMonX.addEventListener("click", function () {
+        SOUND.playClick();
+        state.incMonitorTab = "xray";
+        saveState();
+        renderIncMonitorTabs();
+        renderXrayAndMetricsForCurrent(null, true);
       });
     }
     if (incMonExp) {
@@ -7247,6 +7671,351 @@
         }
       });
     }
+
+    var crisisGuideBtn = byId("btn-crisis-guide");
+    var crisisStartBtn = byId("btn-crisis-start");
+    var crisisPauseBtn = byId("btn-crisis-pause");
+    var crisisResetBtn = byId("btn-crisis-reset");
+    var crisisBackBtn = byId("btn-crisis-back-map");
+    if (crisisGuideBtn) {
+      crisisGuideBtn.addEventListener("click", function () {
+        SOUND.playClick();
+        crisisGuideOpen = !crisisGuideOpen;
+        var card = byId("crisis-guide-card");
+        if (card) card.hidden = !crisisGuideOpen;
+        crisisGuideBtn.textContent = crisisGuideOpen ? "ซ่อนกติกา" : "ดูกติกา";
+        crisisGuideBtn.setAttribute("aria-expanded", String(crisisGuideOpen));
+      });
+    }
+    if (crisisStartBtn) {
+      crisisStartBtn.addEventListener("click", function () {
+        if (!FEAT) return;
+        SOUND.playClick();
+        if (!crisisState || crisisState.finished) {
+          crisisState = FEAT.createCrisisState();
+        }
+        crisisState.running = true;
+        crisisState.paused = false;
+        ensureCrisisLoop();
+        renderCrisisView();
+      });
+    }
+    if (crisisPauseBtn) {
+      crisisPauseBtn.addEventListener("click", function () {
+        if (!crisisState || !crisisState.running || crisisState.finished) return;
+        SOUND.playClick();
+        crisisState.paused = !crisisState.paused;
+        renderCrisisView();
+      });
+    }
+    if (crisisResetBtn) {
+      crisisResetBtn.addEventListener("click", function () {
+        if (!FEAT) return;
+        SOUND.playClick();
+        stopCrisisLoop();
+        crisisState = FEAT.createCrisisState();
+        renderCrisisView();
+      });
+    }
+    if (crisisBackBtn) {
+      crisisBackBtn.addEventListener("click", function () {
+        SOUND.playClick();
+        stopCrisisLoop();
+        setView("map");
+      });
+    }
+  }
+
+  function stopCrisisLoop() {
+    if (crisisIntervalId !== null) {
+      global.clearInterval(crisisIntervalId);
+      crisisIntervalId = null;
+    }
+  }
+
+  function ensureCrisisLoop() {
+    stopCrisisLoop();
+    if (!crisisState || !crisisState.running || crisisState.finished) return;
+    crisisIntervalId = global.setInterval(function () {
+      if (document.hidden || state.view !== "crisis" || !crisisState || !FEAT) return;
+      if (crisisState.paused || crisisState.finished) return;
+      var wasFinished = crisisState.finished;
+      FEAT.tickCrisis(crisisState, 1);
+      if (!wasFinished && crisisState.finished) {
+        stopCrisisLoop();
+        recordCrisisBest(crisisState.gradeResult);
+        SOUND.playStageClear();
+      }
+      renderCrisisView();
+    }, 1000);
+  }
+
+  function recordCrisisBest(gradeRes) {
+    if (!gradeRes) return;
+    var rankOrder = { C: 1, B: 2, A: 3, S: 4 };
+    var prev = state.crisisBest;
+    var runs = prev && prev.runs ? prev.runs + 1 : 1;
+    var betterGrade =
+      !prev ||
+      (rankOrder[gradeRes.grade] || 0) > (rankOrder[prev.grade] || 0) ||
+      gradeRes.avgUptime > (prev.avgUptime || 0);
+    state.crisisBest = {
+      grade: betterGrade ? gradeRes.grade : prev.grade,
+      avgUptime: betterGrade ? gradeRes.avgUptime : prev.avgUptime,
+      registered: Math.max(prev ? prev.registered || 0 : 0, gradeRes.registered || 0),
+      runs: runs
+    };
+    saveState();
+  }
+
+  function renderCrisisView() {
+    if (!FEAT) return;
+    if (!crisisState) {
+      crisisState = FEAT.createCrisisState();
+    }
+    var c = crisisState;
+    var sim = FEAT.evaluateCrisis(c);
+    var avgUp = c.uptimeTicks > 0 ? Math.round(c.uptimeSum / c.uptimeTicks) : sim.uptimePct;
+
+    var clockEl = byId("crisis-clock");
+    var timerEl = byId("crisis-timer-left");
+    var creditsEl = byId("crisis-credits");
+    var uptimeEl = byId("crisis-uptime");
+    var codeEl = byId("crisis-status-code");
+    var regEl = byId("crisis-registered");
+    var bestEl = byId("crisis-best-badge");
+    if (clockEl) clockEl.textContent = FEAT.formatCrisisClock(c.elapsed);
+    if (timerEl) timerEl.textContent = "เหลือ " + Math.max(0, FEAT.CRISIS_DURATION - Math.floor(c.elapsed)) + " วินาที";
+    if (creditsEl) creditsEl.textContent = String(c.credits);
+    if (uptimeEl) uptimeEl.textContent = avgUp + "%";
+    if (codeEl) codeEl.textContent = sim.statusCode === 0 ? "0 Timeout" : "HTTP " + sim.statusCode;
+    if (regEl) regEl.textContent = c.registeredCount + " คน";
+    if (bestEl) {
+      bestEl.textContent = state.crisisBest
+        ? "สถิติสูงสุด: เกรด " + state.crisisBest.grade + " (" + state.crisisBest.avgUptime + "%)"
+        : "ยังไม่เคยจบภารกิจ (0 XP)";
+    }
+
+    var startBtn = byId("btn-crisis-start");
+    var pauseBtn = byId("btn-crisis-pause");
+    if (startBtn) {
+      startBtn.disabled = c.running && !c.finished;
+      startBtn.textContent = c.finished ? "เล่นรอบใหม่ 90 วินาที" : c.running ? "กำลังจำลอง..." : "เริ่มจำลอง 90 วินาที";
+    }
+    if (pauseBtn) {
+      pauseBtn.hidden = !c.running || c.finished;
+      pauseBtn.textContent = c.paused ? "เล่นต่อ" : "พักเวลา";
+    }
+
+    var guideCard = byId("crisis-guide-card");
+    var guideBtn = byId("btn-crisis-guide");
+    if (guideCard) guideCard.hidden = !crisisGuideOpen;
+    if (guideBtn) {
+      guideBtn.textContent = crisisGuideOpen ? "ซ่อนกติกา" : "ดูกติกา";
+      guideBtn.setAttribute("aria-expanded", String(crisisGuideOpen));
+    }
+
+    var resBanner = byId("crisis-result-banner");
+    if (resBanner) {
+      if (c.finished && c.gradeResult) {
+        resBanner.hidden = false;
+        resBanner.className = "notice-banner crisis-result-banner " + (c.gradeResult.grade === "S" || c.gradeResult.grade === "A" ? "is-ok" : "is-warn");
+        resBanner.innerHTML =
+          "<strong>จบภารกิจ 90 วินาที: ได้เกรด " +
+          escapeHtml(c.gradeResult.grade) +
+          "</strong> · Uptime เฉลี่ย " +
+          c.gradeResult.avgUptime +
+          "% · ผู้ลงทะเบียนสำเร็จ " +
+          c.gradeResult.registered +
+          " คน (โหมดท้าทายอิสระ ไม่กระทบ XP หลัก)";
+      } else {
+        resBanner.hidden = true;
+      }
+    }
+
+    var svgEl = byId("crisis-topology-svg");
+    if (svgEl) {
+      TOPO.render(svgEl, FEAT.buildCrisisTopology(c), {
+        onNodeClick: function (nodeId) {
+          SOUND.playClick();
+          if (nodeId === "proxy-1") {
+            c.proxy1Online = !c.proxy1Online;
+          } else if (nodeId.indexOf("web-") === 0) {
+            var wi = parseInt(nodeId.split("-")[1], 10) - 1;
+            if (wi >= 0 && wi < 4) c.webNodes[wi] = !c.webNodes[wi];
+          }
+          renderCrisisView();
+        }
+      });
+      TOPO.setAmbientFlow(svgEl, FEAT.buildCrisisAmbientFlow(c));
+    }
+
+    var capEl = byId("crisis-topology-caption");
+    if (capEl) {
+      capEl.textContent = sim.failReason || "คลัสเตอร์รองรับทราฟฟิกได้สมบูรณ์ (" + sim.effectiveIn + " req/s)";
+    }
+
+    var statusBanner = byId("crisis-status-banner");
+    if (statusBanner) {
+      statusBanner.className = "crisis-status-note " + (sim.statusCode === 200 && sim.uptimePct === 100 ? "is-ok" : "is-error");
+      statusBanner.textContent = sim.statusLabel + (sim.failReason ? " · " + sim.failReason : "");
+    }
+
+    var strip = byId("crisis-telemetry-strip");
+    if (strip) {
+      strip.innerHTML =
+        '<div class="telemetry-cell"><span class="telemetry-label">ทราฟฟิกรวม</span><span class="telemetry-val tabular">' +
+        ((c.baseRps || 8) + (c.botFlood ? 16 : 0)) +
+        " req/s</span></div>" +
+        '<div class="telemetry-cell"><span class="telemetry-label">โหลดหลังบ้าน</span><span class="telemetry-val tabular">' +
+        sim.originLoad +
+        " req/s</span></div>" +
+        '<div class="telemetry-cell"><span class="telemetry-label">Proxy ที่ใช้งาน</span><span class="telemetry-val">' +
+        escapeHtml(sim.activeProxy) +
+        "</span></div>" +
+        '<div class="telemetry-cell"><span class="telemetry-label">Cache</span><span class="telemetry-val">' +
+        escapeHtml(sim.cacheStatus) +
+        "</span></div>";
+    }
+
+    var metricsMount = byId("crisis-metrics-mount");
+    if (metricsMount) {
+      FEAT.renderMetricsPanel(metricsMount, c.metricHistory, {
+        title: "กราฟสถานะคลัสเตอร์ระหว่างวันลงทะเบียน"
+      });
+    }
+
+    var tlMount = byId("crisis-timeline-mount");
+    if (tlMount) {
+      var upgC = c.upgrades || {};
+      var fired = c.firedEvents || {};
+      var tlEvents = [
+        {
+          time: "08:59:15",
+          title: "web-2 ดับ",
+          hint: "Health Check / รีสตาร์ท",
+          state: !fired.web2Crash ? "pending" : (!c.webNodes[1] ? "active" : "done")
+        },
+        {
+          time: "08:59:30",
+          title: "บอท +16 req/s",
+          hint: "ต้องมี XFF + Rate Limit",
+          state: !fired.botFlood ? "pending" : (!(upgC.rateLimit && upgC.xff) ? "active" : "done")
+        },
+        {
+          time: "08:59:50",
+          title: "TLS หมดอายุ",
+          hint: "กด certbot renew",
+          state: !fired.tlsExpiry ? "pending" : (c.tlsExpired ? "active" : "done")
+        },
+        {
+          time: "09:00:05",
+          title: "Proxy-1 ล่ม",
+          hint: "VIP สำรอง / รีสตาร์ท",
+          state: !fired.proxy1Crash ? "pending" : (!c.proxy1Online && !upgC.failover ? "active" : "done")
+        },
+        {
+          time: "09:00:18",
+          title: "พีค 14 req/s",
+          hint: "Cache / web-4 ช่วยรับ",
+          state: !fired.peakSurge ? "pending" : (sim.statusCode !== 200 ? "active" : "done")
+        }
+      ];
+      tlMount.innerHTML = tlEvents.map(function (ev) {
+        var cls = "crisis-tl-chip" + (ev.state === "active" ? " is-active" : ev.state === "done" ? " is-done" : "");
+        return (
+          '<div class="' + cls + '">' +
+            '<span class="crisis-tl-time">' + ev.time + "</span>" +
+            '<span class="crisis-tl-title">' + escapeHtml(ev.title) + "</span>" +
+            '<span class="crisis-tl-hint">' + escapeHtml(ev.hint) + "</span>" +
+          "</div>"
+        );
+      }).join("");
+    }
+
+    var upgMount = byId("crisis-upgrades-mount");
+    if (upgMount) {
+      upgMount.innerHTML = FEAT.CRISIS_UPGRADES.map(function (u) {
+        var bought = !!c.bought[u.id];
+        var active = !!c.upgrades[u.id];
+        var rec = u.id === "roundRobin" && !bought;
+        var cls = "crisis-upgrade-btn" + (active ? " is-active" : "") + (bought ? " is-bought" : "") + (rec ? " is-recommended" : "");
+        var statusTxt = !bought
+          ? u.cost + " เครดิต" + (rec && c.elapsed === 0 ? " (แนะนำเริ่มตัวนี้)" : "")
+          : (active ? "เปิดใช้งานอยู่" : "ปิดอยู่ (คลิกเปิด)");
+        return (
+          '<button type="button" class="' + cls + '" data-crisis-upg="' + u.id + '"' +
+          ((!bought && c.credits < u.cost) || c.finished ? " disabled" : "") + ">" +
+            '<span class="crisis-upgrade-top"><span>' + escapeHtml(u.label) + "</span>" +
+            '<span class="crisis-upgrade-cost">' + escapeHtml(statusTxt) + "</span></span>" +
+            '<span class="crisis-upgrade-desc">' + escapeHtml(u.desc) + "</span>" +
+          "</button>"
+        );
+      }).join("");
+      upgMount.querySelectorAll("[data-crisis-upg]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var id = btn.getAttribute("data-crisis-upg");
+          var resUpg = FEAT.buyOrToggleCrisisUpgrade(c, id);
+          if (resUpg.ok) SOUND.playObjective();
+          else SOUND.playQuizWrong();
+          renderCrisisView();
+        });
+      });
+    }
+
+    var actMount = byId("crisis-actions-mount");
+    if (actMount) {
+      var anyWebDown = !c.webNodes[0] || !c.webNodes[1] || !c.webNodes[2] || (c.upgrades.web4 && !c.webNodes[3]);
+      var webUrgent = anyWebDown && !c.finished;
+      var p1Urgent = !c.proxy1Online && !c.finished;
+      var tlsUrgent = c.tlsExpired && !c.finished;
+      actMount.innerHTML =
+        '<button type="button" class="btn btn-xs crisis-act-btn ' + (webUrgent ? "is-urgent" : "btn-secondary") + '" data-crisis-act="restart-web"' +
+        (webUrgent ? "" : " disabled") + ">รีสตาร์ทโหนด web-* ที่ดับ</button>" +
+        '<button type="button" class="btn btn-xs crisis-act-btn ' + (p1Urgent ? "is-urgent" : "btn-secondary") + '" data-crisis-act="restart-proxy1"' +
+        (p1Urgent ? "" : " disabled") + ">รีสตาร์ท Proxy-1</button>" +
+        '<button type="button" class="btn btn-xs crisis-act-btn ' + (tlsUrgent ? "is-urgent" : "btn-secondary") + '" data-crisis-act="renew-tls"' +
+        (tlsUrgent ? "" : " disabled") + ">รัน certbot renew (แก้ 526)</button>";
+      actMount.querySelectorAll("[data-crisis-act]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var actId = btn.getAttribute("data-crisis-act");
+          var actRes = FEAT.runCrisisAction(c, actId);
+          if (actRes.ok) SOUND.playObjective();
+          renderCrisisView();
+        });
+      });
+    }
+
+    var coursesMount = byId("crisis-courses-mount");
+    if (coursesMount) {
+      coursesMount.innerHTML =
+        '<div class="crisis-course-list">' +
+        (c.courses || []).map(function (course) {
+          return (
+            '<div class="crisis-course-row">' +
+              '<div class="crisis-course-meta">' +
+                '<span class="crisis-course-name">' + escapeHtml(course.code + " " + course.title) + "</span>" +
+                '<span class="crisis-course-seats">รับแล้ว ' + course.enrolled + " / เหลือ " + course.seatsLeft + " ที่นั่ง</span>" +
+              "</div>" +
+              '<progress class="crisis-course-progress" max="' + course.seatsTotal + '" value="' + course.enrolled + '"></progress>' +
+            "</div>"
+          );
+        }).join("") +
+        "</div>";
+    }
+
+    var logMount = byId("crisis-log-mount");
+    if (logMount) {
+      logMount.innerHTML = (c.logs || []).map(function (entry) {
+        var lvlCls = entry.level === "err" ? "is-err" : entry.level === "warn" ? "is-warn" : entry.level === "ok" ? "is-ok" : "";
+        return (
+          '<div class="crisis-log-item ' + lvlCls + '">' +
+            '<span class="crisis-log-time">' + escapeHtml(entry.time) + "</span>" +
+            "<span>" + escapeHtml(entry.msg) + "</span>" +
+          "</div>"
+        );
+      }).join("");
+    }
   }
 
   function init() {
@@ -7263,6 +8032,8 @@
       setView("pretest");
     } else if (state.view === "incidents" && state.preTestStatus !== "pending") {
       setView("incidents");
+    } else if (state.view === "crisis" && state.preTestStatus !== "pending") {
+      setView("crisis");
     } else if (state.view === "map" && state.preTestStatus !== "pending") {
       setView("map");
     } else if (state.view === "sandbox" && allStagesDoneOrSkipped()) {

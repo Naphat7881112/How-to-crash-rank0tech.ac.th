@@ -1138,6 +1138,79 @@
     global.requestAnimationFrame(step);
   }
 
+  function findLayerById(svgEl, layerId) {
+    if (!svgEl || !svgEl.children) return null;
+    for (var i = 0; i < svgEl.children.length; i += 1) {
+      var child = svgEl.children[i];
+      if (child && child.getAttribute && child.getAttribute("id") === layerId) {
+        return child;
+      }
+    }
+    return null;
+  }
+
+  function setXrayAttr(el, val) {
+    if (!el) return;
+    if (el.classList) {
+      el.classList.toggle("is-xray-active", val === "active");
+      el.classList.toggle("is-xray-dim", val === "dim");
+    }
+    if (val) {
+      if (el.setAttribute) el.setAttribute("data-xray-state", val);
+    } else if (el.removeAttribute) {
+      el.removeAttribute("data-xray-state");
+    } else if (el.setAttribute) {
+      el.setAttribute("data-xray-state", "");
+    }
+  }
+
+  function clearHighlight(svgEl) {
+    if (!svgEl) return;
+    var nodeLayer = findLayerById(svgEl, "node-layer");
+    var edgeLayer = findLayerById(svgEl, "edge-layer");
+    var i;
+    if (nodeLayer && nodeLayer.children) {
+      for (i = 0; i < nodeLayer.children.length; i += 1) {
+        setXrayAttr(nodeLayer.children[i], "");
+      }
+    }
+    if (edgeLayer && edgeLayer.children) {
+      for (i = 0; i < edgeLayer.children.length; i += 1) {
+        setXrayAttr(edgeLayer.children[i], "");
+      }
+    }
+  }
+
+  function highlightHop(svgEl, fromId, toId) {
+    if (!svgEl) return;
+    if (!fromId && !toId) {
+      clearHighlight(svgEl);
+      return;
+    }
+    var nodeLayer = findLayerById(svgEl, "node-layer");
+    var edgeLayer = findLayerById(svgEl, "edge-layer");
+    var i;
+    if (nodeLayer && nodeLayer.children) {
+      for (i = 0; i < nodeLayer.children.length; i += 1) {
+        var n = nodeLayer.children[i];
+        var nid = n && n.getAttribute ? n.getAttribute("data-node-id") : "";
+        if (!nid) continue;
+        var isNodeActive = nid === fromId || nid === toId;
+        setXrayAttr(n, isNodeActive ? "active" : "dim");
+      }
+    }
+    if (edgeLayer && edgeLayer.children) {
+      for (i = 0; i < edgeLayer.children.length; i += 1) {
+        var e = edgeLayer.children[i];
+        var ef = e && e.getAttribute ? e.getAttribute("data-edge-from") : "";
+        var et = e && e.getAttribute ? e.getAttribute("data-edge-to") : "";
+        if (!ef && !et) continue;
+        var isEdgeActive = (ef === fromId && et === toId) || (ef === toId && et === fromId);
+        setXrayAttr(e, isEdgeActive ? "active" : "dim");
+      }
+    }
+  }
+
   global.TopologyRenderer = {
     render: render,
     updateInPlace: updateInPlace,
@@ -1145,6 +1218,8 @@
     setAmbientFlow: setAmbientFlow,
     stopAmbientFlow: stopAmbientFlow,
     triggerNodeRipple: triggerNodeRipple,
+    highlightHop: highlightHop,
+    clearHighlight: clearHighlight,
     STATUS_COLORS: STATUS_COLORS
   };
 })(window);

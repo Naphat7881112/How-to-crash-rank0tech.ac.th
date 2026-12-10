@@ -10,6 +10,7 @@
   <script defer src="js/sound.js"></script>
   <script defer src="js/topology.js"></script>
   <script defer src="js/browser-preview.js"></script>
+  <script defer src="js/features.js"></script>
   <script defer src="js/app.js"></script>
 </head>
 <body>
@@ -48,6 +49,7 @@
         <div class="topbar-menu-popover" id="topbar-menu-popover" role="menu" hidden>
           <button type="button" class="menu-item" id="btn-map" role="menuitem">แผนที่ภารกิจ</button>
           <button type="button" class="menu-item" id="btn-menu-incidents" role="menuitem">โหมดเคสปริศนา</button>
+          <button type="button" class="menu-item" id="btn-menu-crisis" role="menuitem">วันลงทะเบียน (90 วินาที)</button>
           <button type="button" class="menu-item" id="btn-logbook" role="menuitem">
             <span>บันทึกเว็บล่ม</span>
             <span class="count-pill" id="logbook-count">0/8</span>
@@ -160,6 +162,7 @@
           <div class="stage-visual-meta">
             <span class="stage-badge-inline" id="stage-badge">ด่าน 0</span>
             <span class="panel-sub" id="topology-stage-label" hidden>ด่านฝึก</span>
+            <button type="button" class="btn btn-ghost btn-xs" id="btn-xray-stage" aria-pressed="false">Packet X-Ray</button>
             <button type="button" class="btn btn-ghost btn-xs focus-toggle-btn" id="btn-focus-diagram" aria-pressed="false">ขยายแผนผัง</button>
           </div>
         </div>
@@ -204,11 +207,19 @@
             <button type="button" class="monitor-tab" id="tab-monitor-feed" role="tab" aria-selected="false">
               Live Feed
             </button>
+            <button type="button" class="monitor-tab" id="tab-monitor-metrics" role="tab" aria-selected="false">
+              กราฟสด
+            </button>
+            <button type="button" class="monitor-tab" id="tab-monitor-xray" role="tab" aria-selected="false">
+              Packet X-Ray
+            </button>
             <button type="button" class="monitor-expand-btn" id="btn-browser-expand" aria-expanded="false">ขยายเว็บ</button>
           </div>
           <div id="mini-browser-mount" class="monitor-pane"></div>
           <div id="network-trace-mount" class="monitor-pane" hidden></div>
           <div id="campus-feed-mount" class="monitor-pane" hidden></div>
+          <div id="metrics-chart-mount" class="monitor-pane" hidden></div>
+          <div id="packet-xray-mount" class="monitor-pane" hidden></div>
         </div>
       </aside>
 
@@ -389,7 +400,10 @@
               <h2 class="stage-main-title" id="incident-topo-title">Incident Architecture &amp; Monitor</h2>
               <span class="panel-title-eyebrow">On-Call SRE Investigation</span>
             </div>
-            <button type="button" class="btn btn-ghost btn-xs" id="btn-inc-back-lobby">หน้ารายการเคส</button>
+            <div class="stage-visual-meta">
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-xray-inc" aria-pressed="false">Packet X-Ray</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-inc-back-lobby">หน้ารายการเคส</button>
+            </div>
           </div>
 
           <div class="svg-frame" id="inc-svg-frame">
@@ -428,10 +442,18 @@
               <button type="button" class="monitor-tab" id="tab-inc-monitor-trace" role="tab" aria-selected="false">
                 Network Trace
               </button>
+              <button type="button" class="monitor-tab" id="tab-inc-monitor-metrics" role="tab" aria-selected="false">
+                กราฟสด
+              </button>
+              <button type="button" class="monitor-tab" id="tab-inc-monitor-xray" role="tab" aria-selected="false">
+                Packet X-Ray
+              </button>
               <button type="button" class="monitor-expand-btn" id="btn-inc-browser-expand" aria-expanded="false">ขยายเว็บ</button>
             </div>
             <div id="inc-browser-mount" class="monitor-pane"></div>
             <div id="inc-trace-mount" class="monitor-pane" hidden></div>
+            <div id="inc-metrics-mount" class="monitor-pane" hidden></div>
+            <div id="inc-xray-mount" class="monitor-pane" hidden></div>
           </div>
         </aside>
 
@@ -475,6 +497,128 @@
               <button type="button" class="btn btn-primary" id="btn-inc-verify">ตรวจปิดเคส</button>
               <button type="button" class="btn btn-secondary" id="btn-inc-next" hidden>เคสถัดไป</button>
             </div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- View: Registration Day Crisis Mode (90s Survival) -->
+    <section id="view-crisis" class="view-section" hidden>
+      <div class="crisis-head-bar">
+        <div>
+          <span class="hero-kicker">Registration Day Survival (90 วินาที)</span>
+          <h2 class="crisis-title">ประคอง reg.rank0tech.ac.th รับศึกวันลงทะเบียน 09:00 น.</h2>
+          <p class="crisis-sub">โหมดท้าทายอิสระ ไม่ส่งผลต่อ XP หลัก บริหารเครดิต 120 หน่วยและรับมือเหตุการณ์ป่วนคลัสเตอร์</p>
+        </div>
+        <div class="crisis-head-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-crisis-guide" aria-expanded="true" aria-controls="crisis-guide-card">ซ่อนกติกา</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-crisis-start">เริ่มจำลอง 90 วินาที</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-crisis-pause" hidden>พักเวลา</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-crisis-reset">รีเซ็ตรอบใหม่</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-crisis-back-map">กลับแผนที่</button>
+        </div>
+      </div>
+
+      <div class="crisis-hud-grid">
+        <div class="crisis-hud-card">
+          <span class="crisis-hud-label">นาฬิกาจำลอง</span>
+          <strong class="crisis-hud-value" id="crisis-clock">08:59:00</strong>
+          <span class="crisis-hud-note" id="crisis-timer-left">เหลือ 90 วินาที</span>
+        </div>
+        <div class="crisis-hud-card">
+          <span class="crisis-hud-label">เครดิตคงเหลือ</span>
+          <strong class="crisis-hud-value" id="crisis-credits">120</strong>
+          <span class="crisis-hud-note">+3 ทุก 5 วิ เมื่อ Uptime >= 50%</span>
+        </div>
+        <div class="crisis-hud-card">
+          <span class="crisis-hud-label">Uptime เฉลี่ย</span>
+          <strong class="crisis-hud-value" id="crisis-uptime">100%</strong>
+          <span class="crisis-hud-note" id="crisis-status-code">HTTP 200</span>
+        </div>
+        <div class="crisis-hud-card">
+          <span class="crisis-hud-label">ลงทะเบียนสำเร็จ</span>
+          <strong class="crisis-hud-value" id="crisis-registered">0 คน</strong>
+          <span class="crisis-hud-note" id="crisis-best-badge">ยังไม่เคยจบภารกิจ</span>
+        </div>
+      </div>
+
+      <section id="crisis-guide-card" class="crisis-guide-card" aria-label="วิธีเล่นและกติกาโหมดวันลงทะเบียน">
+        <div class="crisis-guide-head">
+          <h3 class="crisis-sec-title">วิธีเล่นและกติกาโหมดวันลงทะเบียน (90 วินาที)</h3>
+          <span class="crisis-sec-hint">เป้าหมาย: รักษา Uptime เฉลี่ยของ reg.rank0tech.ac.th ให้สูงที่สุดตั้งแต่ 08:59:00 ถึง 09:00:30</span>
+        </div>
+        <div class="crisis-guide-steps">
+          <div class="crisis-guide-step">
+            <strong>1. เตรียมระบบก่อนกดเริ่ม</strong>
+            <span>เริ่มเกมโหลด 8 req/s จะเทลง web-1 เครื่องเดียว (รับได้ 4 req/s จึงขึ้น 503) กดซื้ออัปเกรดด้วยเครดิต 120 หน่วยเตรียมไว้ก่อนกดเริ่มได้เลย แนะนำเปิด Round Robin ก่อน</span>
+          </div>
+          <div class="crisis-guide-step">
+            <strong>2. คุมเครดิตและจับคู่ให้ถูก</strong>
+            <span>ได้เพิ่ม +3 เครดิตทุก 5 วินาทีเมื่อ Uptime อย่างน้อย 50% อัปเกรดที่ซื้อแล้วคลิกสลับเปิดหรือปิดได้ และต้องเปิด X-Forwarded-For คู่กับ Rate Limiting เพื่อกัน 429 Self-Ban</span>
+          </div>
+          <div class="crisis-guide-step">
+            <strong>3. กดกู้ชีพเมื่อเกิดเหตุฉุกเฉิน</strong>
+            <span>ระหว่างทางจะมีเหตุขัดข้อง 5 ช่วงตามแถบเวลา ปุ่มกู้ชีพฝั่งขวาใช้งานฟรีและจะเปลี่ยนเป็นสีแดงเมื่อต้องกดทันที และคลิกโหนดบนแผนผังเพื่อจำลองการดับหรือเปิดเองได้</span>
+          </div>
+        </div>
+        <div class="crisis-grade-bar">เกณฑ์เกรด (Uptime เฉลี่ย): S >= 92% · A >= 80% · B >= 65% · C &lt; 65% · แยกสถิติอิสระ ไม่กระทบ XP หลัก</div>
+      </section>
+
+      <div id="crisis-result-banner" class="notice-banner crisis-result-banner" hidden aria-live="polite"></div>
+
+      <div class="split-layout crisis-split">
+        <aside class="panel panel-left">
+          <div class="stage-visual-head">
+            <div class="stage-visual-titles">
+              <h3 class="stage-main-title">คลัสเตอร์ reg.rank0tech.ac.th</h3>
+              <span class="panel-title-eyebrow">คลิก Proxy-1 หรือ web-1..4 เพื่อจำลองการดับ/เปิดโหนด</span>
+            </div>
+          </div>
+          <div class="svg-frame" id="crisis-svg-frame">
+            <div class="svg-scroll-wrap">
+              <svg id="crisis-topology-svg" class="topology-svg" viewBox="0 0 760 360" aria-label="แผนผังคลัสเตอร์วันลงทะเบียน"></svg>
+            </div>
+            <p class="topology-caption" id="crisis-topology-caption" aria-live="polite">
+              กดเริ่มจำลอง 90 วินาที แล้วอัปเกรดสถาปัตยกรรมให้รองรับทราฟฟิก
+            </p>
+          </div>
+          <div id="crisis-telemetry-strip" class="telemetry-strip"></div>
+          <div id="crisis-status-banner" class="crisis-status-note"></div>
+          <div class="crisis-timeline-wrap">
+            <div class="crisis-timeline-head">ลำดับเหตุการณ์ที่จะเกิดขึ้น (90 วินาที)</div>
+            <div id="crisis-timeline-mount" class="crisis-timeline-grid"></div>
+          </div>
+          <div id="crisis-metrics-mount" class="crisis-metrics-box"></div>
+        </aside>
+
+        <section class="panel panel-right">
+          <div class="crisis-section">
+            <div class="crisis-sec-head">
+              <h3 class="crisis-sec-title">ปุ่มกู้ชีพฉุกเฉิน</h3>
+              <span class="crisis-sec-hint">ฟรี ไม่เสียเครดิต</span>
+            </div>
+            <div id="crisis-actions-mount" class="crisis-actions-row"></div>
+          </div>
+          <div class="crisis-section">
+            <div class="crisis-sec-head">
+              <h3 class="crisis-sec-title">อัปเกรดสถาปัตยกรรม</h3>
+              <span class="crisis-sec-hint">ซื้อเตรียมก่อนเริ่มได้</span>
+            </div>
+            <div id="crisis-upgrades-mount" class="crisis-upgrades-grid"></div>
+          </div>
+          <div class="crisis-section">
+            <div class="crisis-sec-head">
+              <h3 class="crisis-sec-title">ที่นั่งรายวิชา reg.rank0tech.ac.th</h3>
+              <span class="crisis-sec-hint">อัปเดตสดเมื่อเว็บตอบ 200</span>
+            </div>
+            <div id="crisis-courses-mount"></div>
+          </div>
+          <div class="crisis-section">
+            <div class="crisis-sec-head">
+              <h3 class="crisis-sec-title">บันทึกเหตุการณ์สด</h3>
+              <span class="crisis-sec-hint">ล่าสุดอยู่บนสุด</span>
+            </div>
+            <div id="crisis-log-mount" class="crisis-log-list"></div>
           </div>
         </section>
       </div>

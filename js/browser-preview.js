@@ -952,8 +952,11 @@
         '<table class="sim-reg-table">' +
         "<thead><tr><th>รหัสวิชา</th><th>รายวิชา</th><th>ที่นั่ง</th><th>สถานะ</th></tr></thead>" +
         "<tbody>" +
-        "<tr><td>CPE 102</td><td>Computer Networks & Web</td><td>42/60</td><td><span class='sim-ok-dot'>เปิดรับ</span></td></tr>" +
-        "<tr><td>CPE 213</td><td>Distributed Systems</td><td>58/60</td><td><span class='sim-warn-dot'>ใกล้เต็ม</span></td></tr>" +
+        "<tr><td>CPE 101</td><td>Computer Programming for Engineers</td><td>45/60</td><td><span class='sim-ok-dot'>เปิดรับ</span></td></tr>" +
+        "<tr><td>CPE 102</td><td>Engineering Exploration</td><td>42/60</td><td><span class='sim-ok-dot'>เปิดรับ</span></td></tr>" +
+        "<tr><td>CPE 111</td><td>Discrete Mathematics for Computer Engineers</td><td>54/60</td><td><span class='sim-warn-dot'>ใกล้เต็ม</span></td></tr>" +
+        "<tr><td>MTH 10101</td><td>Limit, Continuity, and Derivatives</td><td>58/60</td><td><span class='sim-warn-dot'>ใกล้เต็ม</span></td></tr>" +
+        "<tr><td>MTH 10102</td><td>Integrals</td><td>36/60</td><td><span class='sim-ok-dot'>เปิดรับ</span></td></tr>" +
         "</tbody>" +
         "</table>" +
         "</div>"
