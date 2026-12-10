@@ -3,8 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none';">
   <title>How to crash rank0tech.ac.th</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Google+Sans:ital,opsz,wght@0,17..18,400..700;1,17..18,400..700&amp;family=IBM+Plex+Sans+Thai:wght@100;200;300;400;500;600;700&amp;display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
   <script defer src="js/data.js"></script>
   <script defer src="js/sound.js"></script>
@@ -511,7 +514,7 @@
           <p class="crisis-sub">โหมดท้าทายอิสระ ไม่ส่งผลต่อ XP หลัก บริหารเครดิต 120 หน่วยและรับมือเหตุการณ์ป่วนคลัสเตอร์</p>
         </div>
         <div class="crisis-head-actions">
-          <button type="button" class="btn btn-ghost btn-sm" id="btn-crisis-guide" aria-expanded="true" aria-controls="crisis-guide-card">ซ่อนกติกา</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-crisis-guide" aria-expanded="false" aria-controls="crisis-guide-card">ดูกติกา</button>
           <button type="button" class="btn btn-primary btn-sm" id="btn-crisis-start">เริ่มจำลอง 90 วินาที</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-crisis-pause" hidden>พักเวลา</button>
           <button type="button" class="btn btn-ghost btn-sm" id="btn-crisis-reset">รีเซ็ตรอบใหม่</button>
@@ -541,28 +544,6 @@
           <span class="crisis-hud-note" id="crisis-best-badge">ยังไม่เคยจบภารกิจ</span>
         </div>
       </div>
-
-      <section id="crisis-guide-card" class="crisis-guide-card" aria-label="วิธีเล่นและกติกาโหมดวันลงทะเบียน">
-        <div class="crisis-guide-head">
-          <h3 class="crisis-sec-title">วิธีเล่นและกติกาโหมดวันลงทะเบียน (90 วินาที)</h3>
-          <span class="crisis-sec-hint">เป้าหมาย: รักษา Uptime เฉลี่ยของ reg.rank0tech.ac.th ให้สูงที่สุดตั้งแต่ 08:59:00 ถึง 09:00:30</span>
-        </div>
-        <div class="crisis-guide-steps">
-          <div class="crisis-guide-step">
-            <strong>1. เตรียมระบบก่อนกดเริ่ม</strong>
-            <span>เริ่มเกมโหลด 8 req/s จะเทลง web-1 เครื่องเดียว (รับได้ 4 req/s จึงขึ้น 503) กดซื้ออัปเกรดด้วยเครดิต 120 หน่วยเตรียมไว้ก่อนกดเริ่มได้เลย แนะนำเปิด Round Robin ก่อน</span>
-          </div>
-          <div class="crisis-guide-step">
-            <strong>2. คุมเครดิตและจับคู่ให้ถูก</strong>
-            <span>ได้เพิ่ม +3 เครดิตทุก 5 วินาทีเมื่อ Uptime อย่างน้อย 50% อัปเกรดที่ซื้อแล้วคลิกสลับเปิดหรือปิดได้ และต้องเปิด X-Forwarded-For คู่กับ Rate Limiting เพื่อกัน 429 Self-Ban</span>
-          </div>
-          <div class="crisis-guide-step">
-            <strong>3. กดกู้ชีพเมื่อเกิดเหตุฉุกเฉิน</strong>
-            <span>ระหว่างทางจะมีเหตุขัดข้อง 5 ช่วงตามแถบเวลา ปุ่มกู้ชีพฝั่งขวาใช้งานฟรีและจะเปลี่ยนเป็นสีแดงเมื่อต้องกดทันที และคลิกโหนดบนแผนผังเพื่อจำลองการดับหรือเปิดเองได้</span>
-          </div>
-        </div>
-        <div class="crisis-grade-bar">เกณฑ์เกรด (Uptime เฉลี่ย): S >= 92% · A >= 80% · B >= 65% · C &lt; 65% · แยกสถิติอิสระ ไม่กระทบ XP หลัก</div>
-      </section>
 
       <div id="crisis-result-banner" class="notice-banner crisis-result-banner" hidden aria-live="polite"></div>
 
@@ -624,6 +605,38 @@
       </div>
     </section>
   </main>
+
+  <!-- Crisis Mode Rules Overlay Modal -->
+  <div id="crisis-guide-card" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="crisis-guide-title">
+    <div class="modal-card crisis-guide-modal">
+      <div class="crisis-guide-head">
+        <div>
+          <span class="hero-kicker">Registration Day Survival</span>
+          <h3 id="crisis-guide-title">วิธีเล่นและกติกาโหมดวันลงทะเบียน (90 วินาที)</h3>
+          <p class="crisis-sub">เป้าหมาย: รักษา Uptime เฉลี่ยของ reg.rank0tech.ac.th ให้สูงที่สุดตั้งแต่ 08:59:00 ถึง 09:00:30</p>
+        </div>
+        <button type="button" class="modal-close-btn" id="btn-crisis-guide-close" aria-label="ปิดหน้าต่างกติกา">&times;</button>
+      </div>
+      <div class="crisis-guide-steps">
+        <div class="crisis-guide-step">
+          <strong>1. เตรียมระบบก่อนกดเริ่ม</strong>
+          <span>เริ่มเกมโหลด 8 req/s จะเทลง web-1 เครื่องเดียว (รับได้ 4 req/s จึงขึ้น 503) กดซื้ออัปเกรดด้วยเครดิต 120 หน่วยเตรียมไว้ก่อนกดเริ่มได้เลย แนะนำเปิด Round Robin ก่อน</span>
+        </div>
+        <div class="crisis-guide-step">
+          <strong>2. คุมเครดิตและจับคู่ให้ถูก</strong>
+          <span>ได้เพิ่ม +3 เครดิตทุก 5 วินาทีเมื่อ Uptime อย่างน้อย 50% อัปเกรดที่ซื้อแล้วคลิกสลับเปิดหรือปิดได้ และต้องเปิด X-Forwarded-For คู่กับ Rate Limiting เพื่อกัน 429 Self-Ban</span>
+        </div>
+        <div class="crisis-guide-step">
+          <strong>3. กดกู้ชีพเมื่อเกิดเหตุฉุกเฉิน</strong>
+          <span>ระหว่างทางจะมีเหตุขัดข้อง 5 ช่วงตามแถบเวลา ปุ่มกู้ชีพฝั่งขวาใช้งานฟรีและจะเปลี่ยนเป็นสีแดงเมื่อต้องกดทันที และคลิกโหนดบนแผนผังเพื่อจำลองการดับหรือเปิดเองได้</span>
+        </div>
+      </div>
+      <div class="crisis-grade-bar">เกณฑ์เกรด (Uptime เฉลี่ย): S >= 92% · A >= 80% · B >= 65% · C &lt; 65% · แยกสถิติอิสระ ไม่กระทบ XP หลัก</div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-crisis-guide-ok">เข้าใจแล้ว เตรียมจัดระบบ</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Reset Confirmation Modal -->
   <div id="reset-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="reset-modal-title">

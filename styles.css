@@ -36,7 +36,8 @@
   --shadow-sm: 0 1px 3px rgba(20, 20, 20, 0.08);
 
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --font-sans: "Noto Sans Thai", "Sarabun", "Leelawadee UI", "Segoe UI", system-ui, sans-serif;
+  --font-display: "IBM Plex Sans Thai", "Google Sans", "Noto Sans Thai", "Sarabun", "Leelawadee UI", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Google Sans", "IBM Plex Sans Thai", "Noto Sans Thai", "Sarabun", "Leelawadee UI", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", ui-monospace, monospace;
 }
 
@@ -60,7 +61,33 @@ body {
   font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.55;
+  font-synthesis-weight: none;
   -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+h1,
+h2,
+h3,
+h4,
+.brand-title,
+.hero-title,
+.map-banner-title,
+.stage-main-title,
+.crisis-title,
+.crisis-hud-value,
+.crisis-sec-title,
+.summary-stat-value,
+.mission-head {
+  font-family: var(--font-display);
+  line-height: 1.48;
+  padding-top: 0.08em;
 }
 
 code,
@@ -637,8 +664,8 @@ pre,
   border-bottom: 2px solid var(--ink);
   font-size: 28px;
   font-weight: 800;
-  line-height: 1.22;
-  letter-spacing: -0.02em;
+  line-height: 1.44;
+  letter-spacing: 0;
 }
 
 .hero-lead {
@@ -859,7 +886,7 @@ pre,
   margin: 0 0 4px;
   font-size: 15.5px;
   font-weight: 800;
-  line-height: 1.3;
+  line-height: 1.45;
 }
 
 .zone-meta {
@@ -929,21 +956,23 @@ pre,
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
+  padding-top: 4px;
 }
 
 .stage-visual-titles {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 2px 10px;
   flex-wrap: wrap;
   min-width: 0;
 }
 
 .stage-main-title {
   margin: 0;
+  padding-top: 2px;
   font-size: 20px;
   font-weight: 800;
-  line-height: 1.25;
+  line-height: 1.5;
   color: var(--ink);
 }
 
@@ -985,7 +1014,7 @@ pre,
     height: 100%;
     min-height: 0;
     overflow-y: auto;
-    padding-right: 4px;
+    padding: 6px 4px 4px 0;
   }
 
   .app-shell.is-workspace-mode:not(.is-browser-expanded) .topology-svg {
@@ -1545,7 +1574,7 @@ pre,
   align-items: center;
   gap: 8px;
   min-width: 0;
-  line-height: 1.25;
+  line-height: 1.45;
   font-weight: 700;
   font-size: 12.5px;
 }
@@ -1888,7 +1917,7 @@ pre,
   margin: 0 0 8px;
   font-size: 18px;
   font-weight: 800;
-  line-height: 1.3;
+  line-height: 1.45;
 }
 
 .substep-pills {
@@ -3645,6 +3674,8 @@ pre,
 
   .brand-title {
     font-size: 13.5px;
+    line-height: 1.4;
+    padding-block: 1px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -4097,23 +4128,52 @@ line.is-xray-active {
   color: var(--ink-2);
 }
 
-.crisis-guide-card:not([hidden]) {
-  display: grid;
-  gap: 12px;
-  padding: 16px 18px;
-  border: 1.5px solid var(--ink);
+.crisis-guide-modal {
+  max-width: 680px;
+  width: 100%;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
   border-left: 5px solid var(--cobalt);
-  border-radius: var(--radius-panel);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
+  display: grid;
+  gap: 14px;
 }
 
 .crisis-guide-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 6px 12px;
+  gap: 12px;
+}
+
+.crisis-guide-modal h3 {
+  margin: 2px 0 4px;
+}
+
+.modal-close-btn {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid rgba(20, 20, 20, 0.28);
+  border-radius: var(--radius-ctrl);
+  background: var(--elevated);
+  color: var(--ink);
+  font-size: 20px;
+  line-height: 1;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.modal-close-btn:hover {
+  background: var(--ink);
+  color: #ffffff;
+  border-color: var(--ink);
+}
+
+.crisis-guide-modal .modal-actions {
+  margin-top: 2px;
 }
 
 .crisis-guide-steps {
@@ -4264,7 +4324,7 @@ line.is-xray-active {
   gap: 2px;
   min-width: 0;
   font-size: 11px;
-  line-height: 1.3;
+  line-height: 1.42;
 }
 
 .crisis-tl-time {
@@ -4617,8 +4677,7 @@ line.is-xray-active {
 }
 
 @media (max-width: 1024px) {
-  .crisis-split,
-  .crisis-guide-steps {
+  .crisis-split {
     grid-template-columns: 1fr;
   }
 
@@ -4629,7 +4688,8 @@ line.is-xray-active {
 
 @media (max-width: 720px) {
   .metrics-grid,
-  .xray-fields-grid {
+  .xray-fields-grid,
+  .crisis-guide-steps {
     grid-template-columns: 1fr;
   }
 

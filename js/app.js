@@ -50,7 +50,7 @@
   var xrayAutoId = null;
   var crisisState = null;
   var crisisIntervalId = null;
-  var crisisGuideOpen = true;
+  var crisisGuideOpen = false;
   var s0TourIdx = 0;
   var s0TourSpotlightOn = false;
   var S0_TOUR_HIGHLIGHT_IDS = [
@@ -3521,6 +3521,7 @@
     stopMetricsLoop();
     stopXrayAuto();
     stopCrisisLoop();
+    setCrisisGuideOpen(nextView === "crisis");
     s0TourSpotlightOn = false;
     clearStage0TourHighlight();
     metricsHistory = [];
@@ -7416,6 +7417,7 @@
         lbDrawer.hidden = true;
         rsModal.hidden = true;
         if (rsStageModal) rsStageModal.hidden = true;
+        setCrisisGuideOpen(false);
       }
     });
 
@@ -7673,6 +7675,9 @@
     }
 
     var crisisGuideBtn = byId("btn-crisis-guide");
+    var crisisGuideCloseBtn = byId("btn-crisis-guide-close");
+    var crisisGuideOkBtn = byId("btn-crisis-guide-ok");
+    var crisisGuideBackdrop = byId("crisis-guide-card");
     var crisisStartBtn = byId("btn-crisis-start");
     var crisisPauseBtn = byId("btn-crisis-pause");
     var crisisResetBtn = byId("btn-crisis-reset");
@@ -7680,17 +7685,34 @@
     if (crisisGuideBtn) {
       crisisGuideBtn.addEventListener("click", function () {
         SOUND.playClick();
-        crisisGuideOpen = !crisisGuideOpen;
-        var card = byId("crisis-guide-card");
-        if (card) card.hidden = !crisisGuideOpen;
-        crisisGuideBtn.textContent = crisisGuideOpen ? "ซ่อนกติกา" : "ดูกติกา";
-        crisisGuideBtn.setAttribute("aria-expanded", String(crisisGuideOpen));
+        setCrisisGuideOpen(true);
+      });
+    }
+    if (crisisGuideCloseBtn) {
+      crisisGuideCloseBtn.addEventListener("click", function () {
+        SOUND.playClick();
+        setCrisisGuideOpen(false);
+      });
+    }
+    if (crisisGuideOkBtn) {
+      crisisGuideOkBtn.addEventListener("click", function () {
+        SOUND.playClick();
+        setCrisisGuideOpen(false);
+      });
+    }
+    if (crisisGuideBackdrop) {
+      crisisGuideBackdrop.addEventListener("click", function (e) {
+        if (e.target === crisisGuideBackdrop) {
+          SOUND.playClick();
+          setCrisisGuideOpen(false);
+        }
       });
     }
     if (crisisStartBtn) {
       crisisStartBtn.addEventListener("click", function () {
         if (!FEAT) return;
         SOUND.playClick();
+        setCrisisGuideOpen(false);
         if (!crisisState || crisisState.finished) {
           crisisState = FEAT.createCrisisState();
         }
@@ -7724,6 +7746,14 @@
         setView("map");
       });
     }
+  }
+
+  function setCrisisGuideOpen(open) {
+    crisisGuideOpen = !!open && state.view === "crisis";
+    var card = byId("crisis-guide-card");
+    var btn = byId("btn-crisis-guide");
+    if (card) card.hidden = !crisisGuideOpen;
+    if (btn) btn.setAttribute("aria-expanded", String(crisisGuideOpen));
   }
 
   function stopCrisisLoop() {
@@ -7807,13 +7837,7 @@
       pauseBtn.textContent = c.paused ? "เล่นต่อ" : "พักเวลา";
     }
 
-    var guideCard = byId("crisis-guide-card");
-    var guideBtn = byId("btn-crisis-guide");
-    if (guideCard) guideCard.hidden = !crisisGuideOpen;
-    if (guideBtn) {
-      guideBtn.textContent = crisisGuideOpen ? "ซ่อนกติกา" : "ดูกติกา";
-      guideBtn.setAttribute("aria-expanded", String(crisisGuideOpen));
-    }
+    setCrisisGuideOpen(crisisGuideOpen);
 
     var resBanner = byId("crisis-result-banner");
     if (resBanner) {
