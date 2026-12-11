@@ -52,13 +52,15 @@
         ? state.incidentStates[state.activeIncidentId]
         : null;
     var sd = state.stageData || {};
+    var s3 = sd.s3 || {};
     var s4 = sd.s4 || {};
     var sb = state.sandbox || {};
+    var isPlainHttp = String(out.url || target.url || "").indexOf("http://") === 0 || (stageId === "stage-3" && s3.serverSlot !== "reverse");
     out.host = target.host;
     out.path = target.path;
     out.serviceKey = target.serviceKey;
     out.method = "GET";
-    out.protocol = out.statusCode === 0 ? "TCP/ERR" : "HTTPS/1.1";
+    out.protocol = out.statusCode === 0 ? (out.outcome === "tls_expired" ? "TLS/ERR" : "TCP/ERR") : isPlainHttp ? "HTTP/1.1" : "HTTP/1.1 (TLS 1.3)";
     out.encoding = inc ? (inc.gzipEnabled ? "gzip" : "identity") : "gzip";
     out.wafStatus = inc ? (inc.wafEnabled ? "ON" : "OFF") : "PASS";
     out.xffStatus =
@@ -75,7 +77,7 @@
               ? "ON"
               : "OFF"
             : "N/A";
-    out.tlsStatus = inc ? (inc.tlsExpired ? "Expired" : "TLS 1.3") : "TLS 1.3";
+    out.tlsStatus = isPlainHttp ? "None (Plain HTTP)" : inc ? (inc.tlsExpired ? "Expired (Handshake)" : "TLS 1.3") : "TLS 1.3";
     out.latencyMs =
       out.statusCode === 0 ? 0 : out.cacheStatus === "HIT" ? 4 : out.statusCode >= 500 ? 48 : 14;
     return out;
@@ -216,7 +218,7 @@
         return {
           statusCode: 200,
           statusLabel: "200 OK (หลังบ้านเปิดโล่ง)",
-          url: url,
+          url: "http://203.0.113.11:3000" + path,
           uptimePct: 76,
           affectedStudents: 2800,
           outcome: "warn_ok",
@@ -366,7 +368,7 @@
       if (!p1 && !p2) {
         return {
           statusCode: 0,
-          statusLabel: "ERR_CONNECTION_REFUSED",
+          statusLabel: "ERR_CONNECTION_TIMED_OUT",
           url: url,
           uptimePct: 0,
           affectedStudents: 14200,
@@ -398,8 +400,8 @@
         statusCode: 200,
         statusLabel: degraded ? "200 OK (โหนดลดลง " + upNodes + "/3)" : "200 OK",
         url: url,
-        uptimePct: degraded ? Math.round((upNodes / 3) * 100) : 100,
-        affectedStudents: degraded ? 0 : 0,
+        uptimePct: 100,
+        affectedStudents: 0,
         outcome: "ok",
         servedBy: activeProxy + " -> web คลัสเตอร์ (" + upNodes + "/3)",
         cacheStatus: "HIT",
@@ -579,7 +581,7 @@
     if (sb.dnsIp !== "203.0.113.10") {
       return {
         statusCode: 0,
-        statusLabel: "ERR_CONNECTION_REFUSED",
+        statusLabel: "ERR_CONNECTION_TIMED_OUT",
         url: url,
         uptimePct: 0,
         affectedStudents: 14200,
@@ -587,7 +589,7 @@
         servedBy: sb.dnsIp + " (DNS ชี้ผิด)",
         cacheStatus: "NONE",
         failReason: "DNS ชี้ไปที่ " + sb.dnsIp + " ไม่มีบริการตอบรับ",
-        logLine: "Sandbox DNS=" + sb.dnsIp + " -> CONNECTION REFUSED",
+        logLine: "Sandbox DNS=" + sb.dnsIp + " -> CONNECTION TIMED OUT",
         loads: [0, 0, 0]
       };
     }
@@ -597,7 +599,7 @@
     if (!p1 && !p2) {
       return {
         statusCode: 0,
-        statusLabel: "ERR_CONNECTION_REFUSED (SPOF)",
+        statusLabel: "ERR_CONNECTION_TIMED_OUT (SPOF)",
         url: url,
         uptimePct: 0,
         affectedStudents: 14200,
@@ -700,7 +702,7 @@
     if (!p1 && !p2) {
       return {
         statusCode: 0,
-        statusLabel: "ERR_CONNECTION_REFUSED (SPOF)",
+        statusLabel: "ERR_CONNECTION_TIMED_OUT (SPOF)",
         url: url,
         uptimePct: 0,
         affectedStudents: 14200,
@@ -717,7 +719,7 @@
 
     if (inc.tlsExpired) {
       return {
-        statusCode: 526,
+        statusCode: 0,
         statusLabel: "ERR_CERT_DATE_INVALID",
         url: url,
         uptimePct: 0,
@@ -725,8 +727,8 @@
         outcome: "tls_expired",
         servedBy: activeProxy + " (TLS หมดอายุ)",
         cacheStatus: "NONE",
-        failReason: "ใบรับรอง HTTPS/TLS ที่ Reverse Proxy หมดอายุ เบราว์เซอร์ปฏิเสธการเชื่อมต่อ",
-        logLine: "Incident TLS cert expired -> 526 ERR_CERT_DATE_INVALID",
+        failReason: "ใบรับรอง HTTPS/TLS ที่ Reverse Proxy หมดอายุ เบราว์เซอร์ปฏิเสธตั้งแต่ TLS Handshake",
+        logLine: "Incident TLS cert expired -> TLS Handshake Failed (ERR_CERT_DATE_INVALID)",
         loads: [0, 0, 0]
       };
     }
@@ -865,23 +867,23 @@
 
   function renderErrorBody(res) {
     var displayHost = res.host || "rank0tech.ac.th";
-    if (res.statusCode === 0) {
+    if (res.outcome === "tls_expired") {
       return (
         '<div class="sim-err-page is-fatal">' +
-        '<div class="sim-err-code">' + escapeHtml(res.statusLabel || "ERR_CONNECTION_REFUSED") + "</div>" +
-        '<h4>ไม่สามารถเข้าถึงเว็บไซต์นี้ได้</h4>' +
-        "<p>เบราว์เซอร์ไม่สามารถเชื่อมต่อกับ <code>" + escapeHtml(displayHost) + "</code></p>" +
+        '<div class="sim-err-code">ERR_CERT_DATE_INVALID</div>' +
+        "<h4>การเชื่อมต่อไม่ปลอดภัย (ใบรับรอง TLS หมดอายุ)</h4>" +
+        "<p>ใบรับรอง HTTPS ของ <code>" + escapeHtml(displayHost) + "</code> หมดอายุที่ Reverse Proxy เบราว์เซอร์จึงตัดการเชื่อมต่อตั้งแต่ชั้น TLS Handshake (ไม่ได้รับรหัส HTTP) ต่ออายุด้วยคำสั่ง <code>certbot renew</code> หรือปุ่ม ACME ในแผงระบบ</p>" +
         '<div class="sim-err-cause">สาเหตุจำลอง: ' + escapeHtml(res.failReason) + "</div>" +
         "</div>"
       );
     }
 
-    if (res.statusCode === 526) {
+    if (res.statusCode === 0) {
       return (
         '<div class="sim-err-page is-fatal">' +
-        '<div class="sim-err-code">ERR_CERT_DATE_INVALID</div>' +
-        "<h4>การเชื่อมต่อไม่ปลอดภัย (ใบรับรอง TLS หมดอายุ)</h4>" +
-        "<p>ใบรับรอง HTTPS ของ <code>" + escapeHtml(displayHost) + "</code> หมดอายุที่ Reverse Proxy (เทียบเท่ารหัสเฉพาะของ Cloudflare: <code>526 Invalid SSL Certificate</code>) ต่ออายุด้วยคำสั่ง <code>certbot renew</code> หรือปุ่ม ACME ในแผงระบบ</p>" +
+        '<div class="sim-err-code">' + escapeHtml(res.statusLabel || "ERR_CONNECTION_TIMED_OUT") + "</div>" +
+        '<h4>ไม่สามารถเข้าถึงเว็บไซต์นี้ได้</h4>' +
+        "<p>เบราว์เซอร์ไม่สามารถเชื่อมต่อกับ <code>" + escapeHtml(displayHost) + "</code></p>" +
         '<div class="sim-err-cause">สาเหตุจำลอง: ' + escapeHtml(res.failReason) + "</div>" +
         "</div>"
       );

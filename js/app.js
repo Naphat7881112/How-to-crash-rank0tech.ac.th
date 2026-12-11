@@ -2210,7 +2210,7 @@
             from: "proxy-1",
             to: "web-3",
             status: s5.lbMode === "single" ? "idle" : statusFor5(2),
-            dashed: s5.lbMode === "single",
+            dashed: !nodes5[2] || s5.lbMode === "single",
             bidirectional: isActiveBackend5(2) && loads[2] <= 4
           }
         ]
@@ -2374,25 +2374,26 @@
       {
         from: "client",
         to: "dns",
-        label: sb.botFlood ? "Bot+User" : "ถาม DNS",
+        label: "ถาม DNS",
         reverseLabel: sb.dnsIp,
-        status: sb.botFlood && !sb.rateLimitEnabled ? "warn" : "dns",
+        status: dnsOk ? "dns" : "error",
         reverseStatus: dnsOk ? "dns" : "error",
         bidirectional: true
       },
       {
-        from: "dns",
+        from: "client",
         to: "proxy-1",
-        label: dnsOk ? (p1 ? "VIP .10" : "Offline") : "Bad .99",
-        reverseLabel: dnsOk && p1 ? "200" : "",
-        status: dnsOk && p1 ? "ok" : "error",
+        label: !dnsOk ? "Bad .99" : !p1 ? "Offline" : sb.botFlood ? "Bot+User" : "VIP .10",
+        reverseLabel: dnsOk && p1 ? (sim.statusCode === 200 ? "200" : String(sim.statusCode || "ERR")) : "",
+        status: !dnsOk ? "idle" : (!p1 || sim.statusCode === 429 ? "error" : sb.botFlood && !sb.rateLimitEnabled ? "warn" : "ok"),
+        reverseStatus: sim.statusCode === 200 ? "ok" : "error",
         dashed: !dnsOk || !p1,
         bidirectional: dnsOk && p1
       },
       {
-        from: "dns",
+        from: "client",
         to: "proxy-2",
-        label: !p1 && p2Ready && dnsOk ? "Failover .10" : sb.failoverEnabled ? "VIP Sync" : "Off",
+        label: !dnsOk ? (sb.failoverEnabled ? "VIP Sync" : "Off") : !p1 && p2Ready ? "Failover .10" : sb.failoverEnabled ? "VIP Sync" : "Off",
         status: !p1 && p2Ready && dnsOk ? "accent" : "idle",
         dashed: p1 || !p2Ready || !dnsOk,
         bidirectional: !p1 && p2Ready && dnsOk
@@ -2424,9 +2425,9 @@
           id: "dns",
           x: 104,
           y: 264,
-          label: "DNS -> VIP",
-          sub: sb.dnsIp,
-          status: dnsOk ? "ok" : "error"
+          label: "DNS Resolver",
+          sub: dnsOk ? "198.51.100.53 -> .10" : "198.51.100.53 -> .99",
+          status: dnsOk ? "dns" : "error"
         },
         {
           id: "proxy-1",
@@ -2596,37 +2597,37 @@
       {
         from: "client",
         to: "dns",
-        label: inc.botFlood && !inc.rateLimitEnabled ? "Bot+User" : "ถาม DNS",
+        label: "ถาม DNS",
         reverseLabel: dnsKnown ? inc.dnsIp : "",
-        status: inc.botFlood && !inc.rateLimitEnabled ? "warn" : "dns",
+        status: !dnsKnown ? "warn" : dnsOk ? "dns" : "error",
         reverseStatus: dnsOk ? "dns" : "error",
         bidirectional: true
       },
       {
-        from: "dns",
+        from: "client",
         to: "proxy-1",
-        label: !dnsKnown ? "DNS Check" : dnsOk ? (p1 ? "VIP .10" : "Offline") : "Bad .99",
+        label: !dnsKnown ? "DNS Check" : !dnsOk ? "Bad .99" : !p1 ? "Offline" : inc.tlsExpired ? "TLS Exp" : inc.botFlood && !inc.rateLimitEnabled ? "Bot+User" : "VIP .10",
         reverseLabel: dnsOk && p1 && !inc.tlsExpired && !(inc.rateLimitEnabled && !inc.xffEnabled) ? "200" : "",
-        status: !dnsKnown ? "warn" : dnsOk && p1 ? "ok" : "error",
+        status: !dnsKnown ? "warn" : !dnsOk ? "idle" : (!p1 || inc.tlsExpired || (inc.rateLimitEnabled && !inc.xffEnabled) ? "error" : inc.botFlood && !inc.rateLimitEnabled ? "warn" : "ok"),
         dashed: !dnsKnown || !dnsOk || !p1,
-        bidirectional: dnsOk && p1
+        bidirectional: dnsOk && p1 && !inc.tlsExpired
       },
       {
-        from: "dns",
+        from: "client",
         to: "proxy-2",
-        label: !p1 && fo && dnsOk ? "Failover .10" : fo ? "VIP Sync" : "Off",
-        status: !p1 && fo && dnsOk ? "accent" : "idle",
-        dashed: p1 || !fo || !dnsOk,
-        bidirectional: !p1 && fo && dnsOk
+        label: !dnsKnown || !dnsOk ? (fo ? "VIP Sync" : "Off") : !p1 && fo ? (inc.tlsExpired ? "TLS Exp" : "Failover .10") : fo ? "VIP Sync" : "Off",
+        status: !dnsKnown || !dnsOk || p1 || !fo ? "idle" : (inc.tlsExpired ? "error" : "accent"),
+        dashed: !dnsKnown || !dnsOk || p1 || !fo,
+        bidirectional: dnsOk && !p1 && fo && !inc.tlsExpired
       }
     ];
     ["web-1", "web-2", "web-3"].forEach(function (wid, idx) {
-      var wUpOk = !!wNodes[idx] && sim.statusCode !== 0 && loads[idx] <= 4;
+      var wUpOk = !!wNodes[idx] && sim.statusCode !== 0 && !inc.tlsExpired && loads[idx] <= 4;
       edges.push({
         from: activeProxy,
         to: wid,
-        status: sim.statusCode === 0 ? "error" : wIncStatus(idx),
-        dashed: !wNodes[idx] || sim.statusCode === 0,
+        status: inc.tlsExpired ? "idle" : (sim.statusCode === 0 ? "error" : wIncStatus(idx)),
+        dashed: !wNodes[idx] || sim.statusCode === 0 || !!inc.tlsExpired,
         bidirectional: wUpOk
       });
     });
@@ -2646,9 +2647,9 @@
           id: "dns",
           x: 104,
           y: 264,
-          label: "DNS -> VIP",
-          sub: dnsKnown ? inc.dnsIp : "ตรวจ nslookup",
-          status: !dnsKnown ? "warn" : dnsOk ? "ok" : "error"
+          label: "DNS Resolver",
+          sub: dnsKnown ? (dnsOk ? "198.51.100.53 -> .10" : "198.51.100.53 -> .99") : "198.51.100.53 (ตรวจ)",
+          status: !dnsKnown ? "warn" : dnsOk ? "dns" : "error"
         },
         {
           id: "proxy-1",
@@ -2656,7 +2657,7 @@
           y: 100,
           label: p1 ? "Proxy-1 (เปิด)" : p1Known ? "Proxy-1 (ดับ)" : "Proxy-1 (?)",
           sub: p1Sub,
-          status: p1 ? (sim.statusCode === 429 || sim.statusCode === 526 ? "error" : "accent") : "error",
+          status: p1 ? (sim.statusCode === 429 || inc.tlsExpired ? "error" : "accent") : "error",
           clickable: true
         },
         {
@@ -2751,7 +2752,7 @@
         : [
             { name: dnsFailed ? "DNS ผิด" : "DNS ปกติ", cls: dnsFailed ? "is-err" : "is-ok" },
             {
-              name: "HTTP:" + (res.statusCode || "ERR"),
+              name: res.outcome === "tls_expired" ? "TLS:ERR" : "HTTP:" + (res.statusCode || "ERR"),
               cls: res.statusCode === 200 ? "is-ok" : res.statusCode === 404 ? "is-warn" : "is-err"
             },
             { name: "Cache:" + res.cacheStatus, cls: res.cacheStatus === "HIT" ? "is-ok" : "is-warn" }
@@ -2895,23 +2896,25 @@
       var sb = state.sandbox;
       var dnsOk = sb.dnsIp === "203.0.113.10";
       if (!dnsOk) {
-        return [{ path: ["client", "dns", "proxy-1"], color: "error", rateMs: 920, bounceAtEnd: true }];
+        return [{ path: ["client", "dns"], color: "error", rateMs: 900, bounceAtEnd: true }];
       }
       var p1 = sb.proxy1Online !== false;
       var p2Ready = !!sb.proxy2Online && !!sb.failoverEnabled;
       var activeProxy = p1 ? "proxy-1" : p2Ready ? "proxy-2" : "proxy-1";
+      var sbStreams = [{ path: ["client", "dns"], color: "accent", rateMs: 2500 }];
       if (!p1 && !p2Ready) {
-        return [{ path: ["client", "dns", "proxy-1"], color: "error", rateMs: 740, bounceAtEnd: true }];
+        sbStreams.push({ path: ["client", "proxy-1"], color: "error", rateMs: 740, bounceAtEnd: true });
+        return sbStreams;
       }
       if (sb.rateLimitEnabled && !sb.xffEnabled) {
-        return [{ path: ["client", "dns", activeProxy], color: "error", rateMs: 700, bounceAtEnd: true }];
+        sbStreams.push({ path: ["client", activeProxy], color: "error", rateMs: 700, bounceAtEnd: true });
+        return sbStreams;
       }
-      var sbStreams = [];
       var wNodes = sb.webNodes || [true, true, true];
       var rate = Math.max(460, Math.round(2800 / Math.max(2, sb.trafficRps || 5)));
       if (sb.lbMode === "single") {
         sbStreams.push({
-          path: ["client", "dns", activeProxy, "web-1"],
+          path: ["client", activeProxy, "web-1"],
           color: evalRes && evalRes.statusCode === 503 ? "warn" : "ok",
           rateMs: Math.max(380, Math.round(rate * 0.7)),
           bounceAtEnd: evalRes && evalRes.statusCode !== 200
@@ -2923,7 +2926,7 @@
         pool.forEach(function (idx, k) {
           var dead = !wNodes[idx];
           sbStreams.push({
-            path: ["client", "dns", activeProxy, "web-" + (idx + 1)],
+            path: ["client", activeProxy, "web-" + (idx + 1)],
             color: dead ? "error" : "ok",
             rateMs: rate + k * 140,
             bounceAtEnd: dead
@@ -2932,10 +2935,10 @@
       }
       if (sb.botFlood) {
         if (sb.rateLimitEnabled) {
-          sbStreams.push({ path: ["client", "dns", activeProxy], color: "error", rateMs: 420, speedMs: 240, bounceAtEnd: true });
+          sbStreams.push({ path: ["client", activeProxy], color: "error", rateMs: 420, speedMs: 240, bounceAtEnd: true });
         } else {
-          sbStreams.push({ path: ["client", "dns", activeProxy, "web-1"], color: "error", rateMs: 420, speedMs: 240, bounceAtEnd: true });
-          sbStreams.push({ path: ["client", "dns", activeProxy, "web-2"], color: "error", rateMs: 480, speedMs: 240, bounceAtEnd: true });
+          sbStreams.push({ path: ["client", activeProxy, "web-1"], color: "error", rateMs: 420, speedMs: 240, bounceAtEnd: true });
+          sbStreams.push({ path: ["client", activeProxy, "web-2"], color: "error", rateMs: 480, speedMs: 240, bounceAtEnd: true });
         }
       }
       return sbStreams;
@@ -2944,7 +2947,7 @@
     if (state.view === "incidents") {
       var incDef = getActiveIncidentDef();
       var inc = incDef && state.incidentStates ? state.incidentStates[incDef.id] : null;
-      if (!incDef || !inc) return [{ path: ["client", "dns", "proxy-1"], color: "ok", rateMs: 900 }];
+      if (!incDef || !inc) return [{ path: ["client", "dns"], color: "accent", rateMs: 2200 }, { path: ["client", "proxy-1"], color: "ok", rateMs: 900 }];
       if (incDef.layout === "routing") {
         var rInc = inc.routes || { library: "library-svc:4000", register: "register-svc:5000" };
         var toIdInc = function (v) {
@@ -2959,24 +2962,26 @@
         ];
       }
       if (inc.dnsIp !== "203.0.113.10") {
-        return [{ path: ["client", "dns", "proxy-1"], color: "error", rateMs: 900, bounceAtEnd: true }];
+        return [{ path: ["client", "dns"], color: "error", rateMs: 900, bounceAtEnd: true }];
       }
       var ip1 = inc.proxy1Online !== false;
       var ifo = !!inc.failoverEnabled;
       var iActiveProxy = ip1 ? "proxy-1" : ifo ? "proxy-2" : "proxy-1";
+      var iStreams = [{ path: ["client", "dns"], color: "accent", rateMs: 2500 }];
       if (!ip1 && !ifo) {
-        return [{ path: ["client", "dns", "proxy-1"], color: "error", rateMs: 720, bounceAtEnd: true }];
+        iStreams.push({ path: ["client", "proxy-1"], color: "error", rateMs: 720, bounceAtEnd: true });
+        return iStreams;
       }
       if (inc.tlsExpired || (inc.rateLimitEnabled && !inc.xffEnabled)) {
-        return [{ path: ["client", "dns", iActiveProxy], color: "error", rateMs: 680, bounceAtEnd: true }];
+        iStreams.push({ path: ["client", iActiveProxy], color: "error", rateMs: 680, bounceAtEnd: true });
+        return iStreams;
       }
-      var iStreams = [];
       var iwNodes = inc.webNodes || [true, true, true];
       var iPool = inc.healthCheck ? [0, 1, 2].filter(function (i) { return iwNodes[i]; }) : [0, 1, 2];
       iPool.forEach(function (idx, k) {
         var dead = !iwNodes[idx];
         iStreams.push({
-          path: ["client", "dns", iActiveProxy, "web-" + (idx + 1)],
+          path: ["client", iActiveProxy, "web-" + (idx + 1)],
           color: dead ? "error" : "ok",
           rateMs: 760 + k * 140,
           bounceAtEnd: dead
@@ -2984,10 +2989,10 @@
       });
       if (inc.botFlood) {
         if (inc.rateLimitEnabled) {
-          iStreams.push({ path: ["client", "dns", iActiveProxy], color: "error", rateMs: 420, speedMs: 240, bounceAtEnd: true });
+          iStreams.push({ path: ["client", iActiveProxy], color: "error", rateMs: 420, speedMs: 240, bounceAtEnd: true });
         } else {
-          iStreams.push({ path: ["client", "dns", iActiveProxy, "web-1"], color: "error", rateMs: 420, speedMs: 240, bounceAtEnd: true });
-          iStreams.push({ path: ["client", "dns", iActiveProxy, "web-3"], color: "error", rateMs: 490, speedMs: 240, bounceAtEnd: true });
+          iStreams.push({ path: ["client", iActiveProxy, "web-1"], color: "error", rateMs: 420, speedMs: 240, bounceAtEnd: true });
+          iStreams.push({ path: ["client", iActiveProxy, "web-3"], color: "error", rateMs: 490, speedMs: 240, bounceAtEnd: true });
         }
       }
       return iStreams;
@@ -7941,7 +7946,7 @@
     if (timerEl) timerEl.textContent = "เหลือ " + Math.max(0, FEAT.CRISIS_DURATION - Math.floor(c.elapsed)) + " วินาที";
     if (creditsEl) creditsEl.textContent = String(c.credits);
     if (uptimeEl) uptimeEl.textContent = avgUp + "%";
-    if (codeEl) codeEl.textContent = sim.statusCode === 0 ? "0 Timeout" : "HTTP " + sim.statusCode;
+    if (codeEl) codeEl.textContent = c.tlsExpired ? "TLS Error" : sim.statusCode === 0 ? "0 Timeout" : "HTTP " + sim.statusCode;
     if (regEl) regEl.textContent = c.registeredCount + " คน";
     if (bestEl) {
       bestEl.textContent = state.crisisBest

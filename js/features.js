@@ -77,45 +77,47 @@
               {
                 "Src IP": clientIp + ":51402",
                 "Dst IP:Port": proxyPub + ":443",
-                "Protocol": "HTTPS (GET " + path + ")",
+                "Protocol": "HTTP/1.1 (TLS 1.3 GET " + path + ")",
                 "Host": host,
-                "X-Forwarded-For": clientIp,
+                "X-Forwarded-For": "-",
                 "X-Cache": "BYPASS",
                 "TLS": "TLS 1.3 Valid",
                 "Status Code": "รอส่งต่อภายใน"
               }),
             makeHop(2, "ส่งต่อตาม server_name ไปยัง " + tInc.nodeId, "proxy-1", tInc.nodeId, "Proxy Pass", okRoute ? "ok" : "error",
-              okRoute ? "Nginx จับคู่ Host " + host + " และส่งต่อไปยังพอร์ตภายใน" : "Nginx ชี้เส้นทางไปยังพอร์ตที่ปิดอยู่",
+              okRoute ? "Nginx จับคู่ Host " + host + " และส่งต่อไปยังพอร์ตภายในพร้อม XFF" : "Nginx ชี้เส้นทางไปยังพอร์ตที่ปิดอยู่",
               {
                 "Src IP": proxyPriv,
                 "Dst IP:Port": tInc.dstIp,
                 "Protocol": "HTTP/1.1 Internal",
                 "Host": host,
                 "X-Forwarded-For": clientIp,
+                "X-Forwarded-Proto": "https",
                 "X-Cache": "PASS",
                 "TLS": "Terminated at Proxy",
                 "Status Code": okRoute ? "เชื่อมสำเร็จ" : "ECONNREFUSED"
               }),
-            makeHop(3, "ผลลัพธ์จากหลังบ้านกลับมาที่ Proxy", tInc.nodeId, "proxy-1", "Upstream Reply", okRoute ? "ok" : "error",
-              okRoute ? "แอปหลังบ้านประมวลผลและคืนคำตอบ 200 OK" : "ไม่มีโพรเซสรับฟังจึงส่งสัญญาณขัดข้องกลับ Proxy",
+            makeHop(3, okRoute ? "ผลลัพธ์จากหลังบ้านกลับมาที่ Proxy" : "พอร์ตปิด ตอบ TCP RST กลับ Proxy", tInc.nodeId, "proxy-1",
+              okRoute ? "Upstream Reply" : "TCP RST / Refused", okRoute ? "ok" : "error",
+              okRoute ? "แอปหลังบ้านประมวลผลและคืนคำตอบ 200 OK" : "พอร์ตหลังบ้านปิดอยู่ จึงตอบ TCP RST ระดับชั้นขนส่ง แล้ว Proxy-1 จึงสร้าง HTTP 502 ส่งกลับผู้ใช้",
               {
                 "Src IP": tInc.dstIp,
                 "Dst IP:Port": proxyPriv,
-                "Protocol": "HTTP/1.1",
+                "Protocol": okRoute ? "HTTP/1.1" : "TCP (Connection Refused)",
                 "Host": host,
-                "X-Forwarded-For": clientIp,
-                "X-Cache": "MISS",
+                "X-Forwarded-For": "-",
+                "X-Cache": okRoute ? "MISS" : "NONE",
                 "TLS": "Plaintext Private LAN",
-                "Status Code": String(res.statusCode || (okRoute ? 200 : 502))
+                "Status Code": okRoute ? String(res.statusCode || 200) : "TCP RST (พอร์ตปิด)"
               }),
             makeHop(4, "ตอบกลับถึงเบราว์เซอร์ผู้ใช้", "proxy-1", "client", "HTTPS Response", res.statusCode === 200 ? "ok" : "error",
               "ผู้ใช้เห็นผลลัพธ์ปลายทางบนหน้าเว็บจำลอง",
               {
                 "Src IP": proxyPub + ":443",
                 "Dst IP:Port": clientIp + ":51402",
-                "Protocol": "HTTPS",
+                "Protocol": "HTTP/1.1 (TLS 1.3)",
                 "Host": host,
-                "X-Forwarded-For": clientIp,
+                "X-Forwarded-For": "-",
                 "X-Cache": res.cacheStatus || "PASS",
                 "TLS": "TLS 1.3 Valid",
                 "Status Code": statusStr
@@ -131,8 +133,8 @@
         var incOk = res.statusCode === 200;
         var incBadge = incOk ? "ok" : "error";
 
-        return [
-          makeHop(1, "DNS Lookup จากเครื่องผู้ใช้", "client", "dns", "DNS Query", dnsOkInc ? "dns" : "error",
+        var incSteps = [
+          makeHop(1, "DNS Lookup จากเครื่องผู้ใช้", "client", "dns", "DNS Query", "dns",
             "สอบถาม DNS Resolver ว่า rank0tech.ac.th อยู่ที่ IP ใด",
             {
               "Src IP": clientIp + ":53011",
@@ -142,24 +144,47 @@
               "X-Forwarded-For": "-",
               "X-Cache": "-",
               "TLS": "None",
-              "Status Code": dnsOkInc ? "NOERROR (" + inc.dnsIp + ")" : "Misconfigured (" + inc.dnsIp + ")"
+              "Status Code": "Query A Record"
             }),
-          makeHop(2, "เชื่อมต่อ Proxy ที่ Active", "dns", activeProxyInc, "HTTPS / TLS",
-            !dnsOkInc || (!p1Inc && !inc.failoverEnabled) || inc.tlsExpired ? "error" : "accent",
+          makeHop(2, "DNS ตอบกลับ IP " + inc.dnsIp, "dns", "client", "DNS Reply", dnsOkInc ? "dns" : "error",
+            dnsOkInc ? "DNS ตอบ IP ของ Reverse Proxy ถูกต้อง" : "DNS ตอบ IP ผิด (" + inc.dnsIp + ") ทำให้ไคลเอนต์เชื่อมต่อไปไม่ถึง Proxy-1 จน Timeout",
+            {
+              "Src IP": "198.51.100.53:53",
+              "Dst IP:Port": clientIp + ":53011",
+              "Protocol": "DNS (UDP/53)",
+              "Host": host,
+              "X-Forwarded-For": "-",
+              "X-Cache": "TTL 60s",
+              "TLS": "None",
+              "Status Code": dnsOkInc ? "NOERROR (" + inc.dnsIp + ")" : "Misconfigured (" + inc.dnsIp + ")"
+            })
+        ];
+        if (!dnsOkInc) {
+          return incSteps;
+        }
+        var edgeFailInc = inc.tlsExpired || (!p1Inc && !inc.failoverEnabled);
+        incSteps.push(
+          makeHop(3, "เชื่อมต่อ Proxy ที่ Active", "client", activeProxyInc, inc.tlsExpired ? "TLS Handshake" : "HTTPS Request",
+            edgeFailInc ? "error" : "accent",
             inc.tlsExpired
-              ? "ใบรับรอง TLS หมดอายุ ทำให้ Edge หยุดที่รหัส 526"
-              : (!p1Inc && inc.failoverEnabled ? "Proxy-1 ดับ ระบบสลับ VIP ไปยัง Proxy-2 สำรอง" : "คำขอเข้าถึง Edge Proxy"),
+              ? "ใบรับรอง TLS หมดอายุ เบราว์เซอร์ตัดตั้งแต่ชั้น TLS Handshake (ไม่ส่งคำขอต่อเข้าหลังบ้าน)"
+              : (!p1Inc && !inc.failoverEnabled ? "Proxy-1 หยุดทำงานและไม่มี Proxy-2 รับช่วง VIP จึง Timeout" : (!p1Inc && inc.failoverEnabled ? "Proxy-1 ดับ ระบบสลับ VIP ไปยัง Proxy-2 สำรอง" : "คำขอเข้าถึง Edge Proxy")),
             {
               "Src IP": clientIp,
               "Dst IP:Port": inc.dnsIp + ":443",
-              "Protocol": "HTTPS",
+              "Protocol": inc.tlsExpired ? "TLS 1.3 Handshake" : "HTTP/1.1 (TLS 1.3)",
               "Host": host,
-              "X-Forwarded-For": inc.xffEnabled ? clientIp : "(ไม่ส่งต่อ)",
+              "X-Forwarded-For": "-",
               "X-Cache": inc.cacheEnabled ? "CHECK" : "OFF",
-              "TLS": inc.tlsExpired ? "EXPIRED (526)" : "TLS 1.3 Valid",
-              "Status Code": inc.tlsExpired ? "526" : (!p1Inc && !inc.failoverEnabled ? "0 Timeout" : "กำลังส่งต่อ")
-            }),
-          makeHop(3, "ส่งต่อคำขอเข้าคลัสเตอร์ " + webIdInc, activeProxyInc, webIdInc, "Upstream Pass", incBadge,
+              "TLS": inc.tlsExpired ? "EXPIRED (ERR_CERT_DATE_INVALID)" : "TLS 1.3 Valid",
+              "Status Code": inc.tlsExpired ? "TLS Abort (No HTTP)" : (!p1Inc && !inc.failoverEnabled ? "0 Timeout" : "กำลังส่งต่อ")
+            })
+        );
+        if (edgeFailInc) {
+          return incSteps;
+        }
+        incSteps.push(
+          makeHop(4, "ส่งต่อคำขอเข้าคลัสเตอร์ " + webIdInc, activeProxyInc, webIdInc, "Upstream Pass", incBadge,
             inc.botFlood && !inc.rateLimitEnabled
               ? "บอททะลุผ่านเข้าหลังบ้านเพราะยังไม่มี Rate Limiting"
               : "ส่งต่อเฉพาะคำขอที่ผ่านการคัดกรองไปยังโหนดที่พร้อมใช้งาน",
@@ -168,24 +193,26 @@
               "Dst IP:Port": "10.0.1." + (21 + webIdxInc) + ":8080",
               "Protocol": "HTTP/1.1" + (inc.gzipEnabled === false ? "" : " + gzip"),
               "Host": host,
-              "X-Forwarded-For": inc.xffEnabled ? clientIp : "(ถูกซ่อนเป็น IP Proxy)",
+              "X-Forwarded-For": inc.xffEnabled ? clientIp : "(ไม่มี Header)",
+              "X-Forwarded-Proto": "https",
               "X-Cache": inc.cacheEnabled ? "HIT / REVALIDATE" : "MISS",
               "TLS": "Terminated at Edge",
               "Status Code": String(res.statusCode || 200)
             }),
-          makeHop(4, "คำตอบสุดท้ายกลับถึงผู้ใช้", activeProxyInc, "dns", "HTTP Summary", incBadge,
+          makeHop(5, "คำตอบสุดท้ายกลับถึงผู้ใช้", activeProxyInc, "client", "HTTPS Response", incBadge,
             res.failReason || "บริการตอบกลับ 200 OK ได้อย่างเสถียร",
             {
               "Src IP": inc.dnsIp + ":443",
               "Dst IP:Port": clientIp,
-              "Protocol": "HTTPS",
+              "Protocol": "HTTP/1.1 (TLS 1.3)",
               "Host": host,
-              "X-Forwarded-For": inc.xffEnabled ? clientIp : proxyPriv,
+              "X-Forwarded-For": "-",
               "X-Cache": res.cacheStatus || "PASS",
-              "TLS": inc.tlsExpired ? "EXPIRED (526)" : "TLS 1.3 Valid",
+              "TLS": "TLS 1.3 Valid",
               "Status Code": statusStr
             })
-        ];
+        );
+        return incSteps;
       }
     }
 
@@ -197,9 +224,9 @@
       var sbWebIdx = firstHealthyWeb(sb.webNodes);
       var sbWebId = "web-" + (sbWebIdx + 1);
       var sbOk = res.statusCode === 200;
-      return [
-        makeHop(1, "สอบถาม DNS ของ Sandbox", "client", "dns", "DNS Query", sbDnsOk ? "dns" : "error",
-          "เช็ก A Record ของ " + host + " ได้ IP " + sb.dnsIp,
+      var sbSteps = [
+        makeHop(1, "สอบถาม DNS ของ Sandbox", "client", "dns", "DNS Query", "dns",
+          "เช็ก A Record ของ " + host,
           {
             "Src IP": clientIp,
             "Dst IP:Port": "198.51.100.53:53",
@@ -208,33 +235,57 @@
             "X-Forwarded-For": "-",
             "X-Cache": "-",
             "TLS": "None",
-            "Status Code": sb.dnsIp
+            "Status Code": "Query A Record"
           }),
-        makeHop(2, "วิ่งเข้า " + sbProxy, "dns", sbProxy, "HTTPS Request", sbOk ? "accent" : "error",
+        makeHop(2, "DNS ตอบ IP " + sb.dnsIp, "dns", "client", "DNS Reply", sbDnsOk ? "dns" : "error",
+          sbDnsOk ? "ได้ IP ของ VIP ถูกต้อง (203.0.113.10)" : "DNS ชี้ไป IP ที่ไม่มีเครื่องตอบรับ (" + sb.dnsIp + ")",
+          {
+            "Src IP": "198.51.100.53:53",
+            "Dst IP:Port": clientIp,
+            "Protocol": "DNS (UDP/53)",
+            "Host": host,
+            "X-Forwarded-For": "-",
+            "X-Cache": "TTL 60s",
+            "TLS": "None",
+            "Status Code": sb.dnsIp
+          })
+      ];
+      if (!sbDnsOk) {
+        return sbSteps;
+      }
+      sbSteps.push(
+        makeHop(3, "วิ่งเข้า " + sbProxy, "client", sbProxy, "HTTPS Request", sbOk ? "accent" : "error",
           sbP1 ? "ทราฟฟิกผ่าน Proxy-1 (VIP)" : (sb.failoverEnabled ? "VIP Failover ไปที่ Proxy-2" : "Proxy-1 ดับและยังไม่มีตัวสำรอง"),
           {
             "Src IP": clientIp,
             "Dst IP:Port": sb.dnsIp + ":443",
-            "Protocol": "HTTPS",
+            "Protocol": "HTTP/1.1 (TLS 1.3)",
             "Host": host,
-            "X-Forwarded-For": sb.xffEnabled ? clientIp : "(ไม่เปิด XFF)",
+            "X-Forwarded-For": "-",
             "X-Cache": sb.cacheEnabled ? "HIT" : "BYPASS",
             "TLS": "TLS 1.3 Valid",
             "Status Code": statusStr
-          }),
-        makeHop(3, "กระจายโหลดไปยัง " + sbWebId, sbProxy, sbWebId, "Proxy Pass", sbOk ? "ok" : "error",
+          })
+      );
+      if (!sbP1 && !sb.failoverEnabled) {
+        return sbSteps;
+      }
+      sbSteps.push(
+        makeHop(4, "กระจายโหลดไปยัง " + sbWebId, sbProxy, sbWebId, "Proxy Pass", sbOk ? "ok" : "error",
           "ส่งคำขอเข้าเครื่องหลังบ้านที่เปิดอยู่",
           {
             "Src IP": sbP1 ? proxyPriv : "10.0.1.3",
             "Dst IP:Port": "10.0.1." + (21 + sbWebIdx) + ":8080",
             "Protocol": "HTTP/1.1",
             "Host": host,
-            "X-Forwarded-For": sb.xffEnabled ? clientIp : "(ไม่มี)",
+            "X-Forwarded-For": sb.xffEnabled ? clientIp : "(ไม่มี Header)",
+            "X-Forwarded-Proto": "https",
             "X-Cache": sb.cacheEnabled ? "HIT (~42% load)" : "MISS",
             "TLS": "Terminated at Proxy",
             "Status Code": statusStr
           })
-      ];
+      );
+      return sbSteps;
     }
 
     var sd = s.stageData || {};
@@ -334,9 +385,9 @@
           {
             "Src IP": clientIp,
             "Dst IP:Port": "203.0.113.10:443",
-            "Protocol": "HTTPS (GET " + path + ")",
+            "Protocol": "HTTP/1.1 (TLS 1.3 GET " + path + ")",
             "Host": host,
-            "X-Forwarded-For": clientIp,
+            "X-Forwarded-For": "-",
             "X-Cache": "PASS",
             "TLS": "TLS 1.3 Valid",
             "Status Code": "Connecting"
@@ -346,9 +397,9 @@
           {
             "Src IP": "203.0.113.10:443",
             "Dst IP:Port": clientIp,
-            "Protocol": "HTTPS",
+            "Protocol": "HTTP/1.1 (TLS 1.3)",
             "Host": host,
-            "X-Forwarded-For": clientIp,
+            "X-Forwarded-For": "-",
             "X-Cache": "PASS",
             "TLS": "TLS 1.3 Valid",
             "Status Code": "200 OK"
@@ -363,7 +414,7 @@
             "Host": host,
             "X-Forwarded-For": "-",
             "X-Cache": "NONE",
-            "TLS": "Handshake Failed",
+            "TLS": "Not Started (TCP Timeout)",
             "Status Code": "0 (Timeout)"
           }));
       }
@@ -382,9 +433,9 @@
           {
             "Src IP": clientIp,
             "Dst IP:Port": "203.0.113.10:443",
-            "Protocol": "HTTPS (GET " + path + ")",
+            "Protocol": "HTTP/1.1 (TLS 1.3 GET " + path + ")",
             "Host": host,
-            "X-Forwarded-For": clientIp,
+            "X-Forwarded-For": "-",
             "X-Cache": "PASS",
             "TLS": "TLS 1.3 Valid",
             "Status Code": "Routing"
@@ -397,30 +448,32 @@
             "Protocol": "HTTP/1.1",
             "Host": host,
             "X-Forwarded-For": clientIp,
+            "X-Forwarded-Proto": "https",
             "X-Cache": "PASS",
             "TLS": "Terminated at Proxy",
             "Status Code": toOffline || !mUp2 ? "Connection Refused" : String(st2)
           }),
-        makeHop(3, "ผลลัพธ์จากหลังบ้าน (" + st2 + ")", targetNode2, "proxy-1", "Upstream Reply", st2 === 200 ? "ok" : "error",
-          st2 === 502 ? "พอร์ตหลังบ้านไม่ตอบ Proxy จึงสร้าง 502 Bad Gateway" : (st2 === 404 ? "แอปยังทำงานอยู่แต่ไม่พบพาธนี้จึงตอบ 404" : "แอปตอบ 200 OK"),
+        makeHop(3, st2 === 502 ? "พอร์ตปิด ตอบ TCP RST กลับ Proxy-1" : "ผลลัพธ์จากหลังบ้าน (" + st2 + ")", targetNode2, "proxy-1",
+          st2 === 502 ? "TCP RST / Refused" : "Upstream Reply", st2 === 200 ? "ok" : "error",
+          st2 === 502 ? "พอร์ตหลังบ้านปิดอยู่ จึงตอบ TCP RST ระดับชั้นขนส่ง จากนั้น Proxy-1 สร้าง 502 Bad Gateway ส่งกลับผู้ใช้" : (st2 === 404 ? "แอปยังทำงานอยู่แต่ไม่พบพาธนี้จึงตอบ 404" : "แอปตอบ 200 OK"),
           {
             "Src IP": targetIp2,
             "Dst IP:Port": proxyPriv,
-            "Protocol": "HTTP/1.1",
+            "Protocol": st2 === 502 ? "TCP (Connection Refused)" : "HTTP/1.1",
             "Host": host,
-            "X-Forwarded-For": clientIp,
+            "X-Forwarded-For": "-",
             "X-Cache": "NONE",
             "TLS": "Internal",
-            "Status Code": String(st2)
+            "Status Code": st2 === 502 ? "TCP RST (พอร์ตปิด)" : String(st2)
           }),
         makeHop(4, "Proxy-1 ส่งคำตอบถึงผู้ใช้", "proxy-1", "client", "HTTPS Response", st2 === 200 ? "ok" : "error",
           "เบราว์เซอร์ได้รับรหัสสถานะ " + st2,
           {
             "Src IP": "203.0.113.10:443",
             "Dst IP:Port": clientIp,
-            "Protocol": "HTTPS",
+            "Protocol": "HTTP/1.1 (TLS 1.3)",
             "Host": host,
-            "X-Forwarded-For": clientIp,
+            "X-Forwarded-For": "-",
             "X-Cache": res.cacheStatus || "PASS",
             "TLS": "TLS 1.3 Valid",
             "Status Code": statusStr
@@ -462,19 +515,47 @@
             })
         ];
       }
+      if (directAtk3) {
+        return [
+          makeHop(1, "ทราฟฟิกบอทชน Reverse Proxy", "bot", "proxy-1", "HTTPS Request", "warn",
+            "Reverse Proxy รับหน้าแทนและตรวจจับคำขอจากบอทที่หน้าด่าน (ไม่ส่งต่อเข้า Origin)",
+            {
+              "Src IP": "198.51.100.99",
+              "Dst IP:Port": "203.0.113.10:443",
+              "Protocol": "HTTP/1.1 (TLS 1.3)",
+              "Host": host,
+              "X-Forwarded-For": "-",
+              "X-Cache": "EDGE SHIELD",
+              "TLS": "TLS 1.3 Valid",
+              "Status Code": "Blocked at Edge"
+            }),
+          makeHop(2, "Reverse Proxy บล็อกบอทที่ Edge", "proxy-1", "bot", "HTTPS Response", "error",
+            "บอทถูกสกัดด้วย 429 ก่อนถึงเซิร์ฟเวอร์ภายใน (Origin ยังปลอดภัย 100%)",
+            {
+              "Src IP": "203.0.113.10:443",
+              "Dst IP:Port": "198.51.100.99",
+              "Protocol": "HTTP/1.1 (TLS 1.3)",
+              "Host": host,
+              "X-Forwarded-For": "-",
+              "X-Cache": "EDGE",
+              "TLS": "TLS 1.3 Valid",
+              "Status Code": "429 Blocked at Edge"
+            })
+        ];
+      }
       return [
-        makeHop(1, directAtk3 ? "ทราฟฟิกบอทชน Reverse Proxy" : "ผู้ใช้เข้า Reverse Proxy", attacker3, "proxy-1",
-          "HTTPS Request", directAtk3 ? "warn" : "accent",
+        makeHop(1, "ผู้ใช้เข้า Reverse Proxy", "client", "proxy-1",
+          "HTTPS Request", "accent",
           "Reverse Proxy รับหน้าแทนทั้งหมดและซ่อน Origin IP ไว้ในวงใน 10.0.1.11",
           {
-            "Src IP": directAtk3 ? "198.51.100.99" : clientIp,
+            "Src IP": clientIp,
             "Dst IP:Port": "203.0.113.10:443",
-            "Protocol": "HTTPS",
+            "Protocol": "HTTP/1.1 (TLS 1.3)",
             "Host": host,
-            "X-Forwarded-For": directAtk3 ? "198.51.100.99" : clientIp,
+            "X-Forwarded-For": "-",
             "X-Cache": "EDGE SHIELD",
             "TLS": "TLS 1.3 Valid",
-            "Status Code": directAtk3 ? "429/403 Blocked at Edge" : "Passing Clean"
+            "Status Code": "Passing Clean"
           }),
         makeHop(2, "ส่งต่อเฉพาะคำขอที่ผ่านเข้า Origin 10.0.1.11", "proxy-1", "main-web", "Internal Pass",
           "ok",
@@ -485,6 +566,7 @@
             "Protocol": "HTTP/1.1 Internal",
             "Host": host,
             "X-Forwarded-For": clientIp,
+            "X-Forwarded-Proto": "https",
             "X-Cache": "PASS",
             "TLS": "Terminated at Proxy",
             "Status Code": "200 OK"
@@ -495,9 +577,9 @@
           {
             "Src IP": "203.0.113.10:443",
             "Dst IP:Port": clientIp,
-            "Protocol": "HTTPS",
+            "Protocol": "HTTP/1.1 (TLS 1.3)",
             "Host": host,
-            "X-Forwarded-For": clientIp,
+            "X-Forwarded-For": "-",
             "X-Cache": "EDGE",
             "TLS": "TLS 1.3 Valid",
             "Status Code": statusStr
@@ -512,15 +594,16 @@
       var isXff4 = !!(sub4 && (sub4.id === "xff" || (sub4.id !== "nginx" && selfBanned4)));
       if (isXff4) {
         var hasXff4 = !!s4.xffEnabled;
+        var senderIp4 = selfBanned4 ? "198.51.100.99" : clientIp;
         return [
           makeHop(1, "ไคลเอนต์ส่งคำขอเข้า Nginx", selfBanned4 ? "bot" : "client", "proxy-1", "HTTPS Request", "accent",
-            "ไคลเอนต์จริงเชื่อมต่อเข้ามาที่ Proxy",
+            "ไคลเอนต์เชื่อมต่อเข้ามาที่ Proxy (ยังไม่แนบ XFF)",
             {
-              "Src IP": selfBanned4 ? "198.51.100.99" : clientIp,
+              "Src IP": senderIp4,
               "Dst IP:Port": "203.0.113.10:443",
-              "Protocol": "HTTPS",
+              "Protocol": "HTTP/1.1 (TLS 1.3)",
               "Host": host,
-              "X-Forwarded-For": clientIp,
+              "X-Forwarded-For": "-",
               "X-Cache": "PASS",
               "TLS": "TLS 1.3 Valid",
               "Status Code": "Forwarding"
@@ -535,7 +618,8 @@
               "Dst IP:Port": "10.0.1.11:3000",
               "Protocol": "HTTP/1.1",
               "Host": host,
-              "X-Forwarded-For": hasXff4 ? clientIp : "(ไม่มี Header)",
+              "X-Forwarded-For": hasXff4 ? senderIp4 : "(ไม่มี Header)",
+              "X-Forwarded-Proto": "https",
               "X-Cache": "PASS",
               "TLS": "Terminated at Proxy",
               "Status Code": selfBanned4 ? "429 Self-Ban" : "200 OK"
@@ -547,19 +631,19 @@
               "Dst IP:Port": proxyPriv,
               "Protocol": "HTTP/1.1",
               "Host": host,
-              "X-Forwarded-For": hasXff4 ? clientIp : "(ไม่มี)",
+              "X-Forwarded-For": "-",
               "X-Cache": "NONE",
               "TLS": "Internal",
               "Status Code": String(res.statusCode || 200)
             }),
-          makeHop(4, "ส่งผลลัพธ์กลับผู้ใช้", "proxy-1", "client", "HTTPS Response", res.statusCode === 200 ? "ok" : "error",
+          makeHop(4, "ส่งผลลัพธ์กลับผู้ใช้", "proxy-1", selfBanned4 ? "bot" : "client", "HTTPS Response", res.statusCode === 200 ? "ok" : "error",
             selfBanned4 ? "ผู้ใช้ทั่วไปก็โดนหางเลขขึ้น 429 ไปด้วย" : "ให้บริการปกติ",
             {
               "Src IP": "203.0.113.10:443",
-              "Dst IP:Port": clientIp,
-              "Protocol": "HTTPS",
+              "Dst IP:Port": senderIp4,
+              "Protocol": "HTTP/1.1 (TLS 1.3)",
               "Host": host,
-              "X-Forwarded-For": hasXff4 ? clientIp : proxyPriv,
+              "X-Forwarded-For": "-",
               "X-Cache": "PASS",
               "TLS": "TLS 1.3 Valid",
               "Status Code": statusStr
@@ -574,9 +658,9 @@
           {
             "Src IP": clientIp,
             "Dst IP:Port": "203.0.113.10:443",
-            "Protocol": "HTTPS (GET " + path + ")",
+            "Protocol": "HTTP/1.1 (TLS 1.3 GET " + path + ")",
             "Host": host,
-            "X-Forwarded-For": clientIp,
+            "X-Forwarded-For": "-",
             "X-Cache": "PASS",
             "TLS": "TLS 1.3 Valid",
             "Status Code": "Matching Virtual Host"
@@ -589,30 +673,32 @@
             "Protocol": "HTTP/1.1",
             "Host": host,
             "X-Forwarded-For": clientIp,
+            "X-Forwarded-Proto": "https",
             "X-Cache": "PASS",
             "TLS": "Terminated at Proxy",
             "Status Code": t4.nodeId === "offline-node" ? "ECONNREFUSED" : "200 OK"
           }),
-        makeHop(3, "ผลลัพธ์จากหลังบ้าน", t4.nodeId, "proxy-1", "Upstream Reply", ok4 ? "ok" : "error",
-          ok4 ? "บริการหลังบ้านตอบกลับสมบูรณ์" : "ไม่สามารถรับคำตอบจากเครื่องที่ปิดอยู่ได้",
+        makeHop(3, t4.nodeId === "offline-node" ? "พอร์ตปิด ตอบ TCP RST กลับ Proxy-1" : "ผลลัพธ์จากหลังบ้าน", t4.nodeId, "proxy-1",
+          t4.nodeId === "offline-node" ? "TCP RST / Refused" : "Upstream Reply", ok4 ? "ok" : "error",
+          ok4 ? "บริการหลังบ้านตอบกลับสมบูรณ์" : "พอร์ตหลังบ้านปิดอยู่ จึงตอบ TCP RST ระดับชั้นขนส่ง จากนั้น Nginx สร้าง 502 ส่งกลับผู้ใช้",
           {
             "Src IP": t4.dstIp,
             "Dst IP:Port": proxyPriv,
-            "Protocol": "HTTP/1.1",
+            "Protocol": t4.nodeId === "offline-node" ? "TCP (Connection Refused)" : "HTTP/1.1",
             "Host": host,
-            "X-Forwarded-For": clientIp,
+            "X-Forwarded-For": "-",
             "X-Cache": "NONE",
             "TLS": "Internal",
-            "Status Code": statusStr
+            "Status Code": t4.nodeId === "offline-node" ? "TCP RST (พอร์ตปิด)" : statusStr
           }),
         makeHop(4, "ตอบกลับถึงเบราว์เซอร์", "proxy-1", "client", "HTTPS Response", res.statusCode === 200 ? "ok" : "error",
           "แสดงผลลัพธ์บนหน้าเว็บจำลอง",
           {
             "Src IP": "203.0.113.10:443",
             "Dst IP:Port": clientIp,
-            "Protocol": "HTTPS",
+            "Protocol": "HTTP/1.1 (TLS 1.3)",
             "Host": host,
-            "X-Forwarded-For": clientIp,
+            "X-Forwarded-For": "-",
             "X-Cache": res.cacheStatus || "PASS",
             "TLS": "TLS 1.3 Valid",
             "Status Code": statusStr
@@ -629,21 +715,50 @@
       var wIdx5 = rr5 ? firstHealthyWeb(wNodes5) : 0;
       var webId5 = "web-" + (wIdx5 + 1);
       var ok5 = res.statusCode === 200;
+      var senderIp5 = bot5 ? "198.51.100.99" : clientIp;
+      if (bot5 && rl5) {
+        return [
+          makeHop(1, "บอท+ผู้ใช้ยิงเข้า Load Balancer", "bot", "proxy-1",
+            "HTTPS Request", "accent",
+            "Rate Limiting ตรวจจับคำขอบอท +12 req/s ที่หน้าด่าน Proxy",
+            {
+              "Src IP": senderIp5,
+              "Dst IP:Port": "203.0.113.10:443",
+              "Protocol": "HTTP/1.1 (TLS 1.3)",
+              "Host": host,
+              "X-Forwarded-For": "-",
+              "X-Cache": cache5 ? "HIT (~58%)" : "BYPASS",
+              "TLS": "TLS 1.3 Valid",
+              "Status Code": "Rate Checking"
+            }),
+          makeHop(2, "Proxy-1 สกัดบอทที่หน้าด่าน (429)", "proxy-1", "bot",
+            "HTTPS Response", "warn",
+            "ตัดคำขอบอทด้วย 429 ตั้งแต่หน้า Proxy ไม่ให้ทะลุถึง web-1..3",
+            {
+              "Src IP": "203.0.113.10:443",
+              "Dst IP:Port": senderIp5,
+              "Protocol": "HTTP/1.1 (TLS 1.3)",
+              "Host": host,
+              "X-Forwarded-For": "-",
+              "X-Cache": "EDGE SHIELD",
+              "TLS": "TLS 1.3 Valid",
+              "Status Code": "429 Rate Limited at Edge"
+            })
+        ];
+      }
       return [
         makeHop(1, bot5 ? "บอท+ผู้ใช้ยิงเข้า Load Balancer" : "ผู้ใช้เข้า Load Balancer", bot5 ? "bot" : "client", "proxy-1",
-          "HTTPS Request", bot5 && !rl5 ? "error" : "accent",
-          bot5 && rl5
-            ? "Rate Limiting สกัดบอท +12 req/s ที่ขอบ Proxy แล้ว"
-            : (bot5 ? "ทราฟฟิกรวมพุ่ง 18 req/s เข้า Proxy" : "โหลดปกติเข้าสู่ Proxy-1"),
+          "HTTPS Request", bot5 ? "error" : "accent",
+          bot5 ? "ทราฟฟิกรวมพุ่ง 18 req/s เข้า Proxy" : "โหลดปกติเข้าสู่ Proxy-1",
           {
-            "Src IP": bot5 ? "198.51.100.99" : clientIp,
+            "Src IP": senderIp5,
             "Dst IP:Port": "203.0.113.10:443",
-            "Protocol": "HTTPS",
+            "Protocol": "HTTP/1.1 (TLS 1.3)",
             "Host": host,
-            "X-Forwarded-For": clientIp,
+            "X-Forwarded-For": "-",
             "X-Cache": cache5 ? "HIT (~58%)" : "BYPASS",
             "TLS": "TLS 1.3 Valid",
-            "Status Code": bot5 && rl5 ? "Rate Limited Bots" : "Distributing"
+            "Status Code": "Distributing"
           }),
         makeHop(2, "กระจายงานไปยัง " + webId5, "proxy-1", webId5, "Load Balance", ok5 ? "ok" : "error",
           rr5 ? "แจกงานแบบ Round Robin ไปโหนดที่สุขภาพดี" : "ส่งทราฟฟิกทั้งหมดไปที่ web-1 เพียงเครื่องเดียว",
@@ -652,7 +767,8 @@
             "Dst IP:Port": "10.0.1." + (21 + wIdx5) + ":8080",
             "Protocol": "HTTP/1.1",
             "Host": host,
-            "X-Forwarded-For": clientIp,
+            "X-Forwarded-For": senderIp5,
+            "X-Forwarded-Proto": "https",
             "X-Cache": cache5 ? "CACHE SHIELD" : "MISS",
             "TLS": "Terminated at Proxy",
             "Status Code": String(res.statusCode || 200)
@@ -664,7 +780,7 @@
             "Dst IP:Port": proxyPriv,
             "Protocol": "HTTP/1.1",
             "Host": host,
-            "X-Forwarded-For": clientIp,
+            "X-Forwarded-For": "-",
             "X-Cache": cache5 ? "HIT" : "MISS",
             "TLS": "Internal",
             "Status Code": statusStr
@@ -673,10 +789,10 @@
           "ผลลัพธ์ของรอบการจำลองปัจจุบัน",
           {
             "Src IP": "203.0.113.10:443",
-            "Dst IP:Port": clientIp,
-            "Protocol": "HTTPS",
+            "Dst IP:Port": senderIp5,
+            "Protocol": "HTTP/1.1 (TLS 1.3)",
             "Host": host,
-            "X-Forwarded-For": clientIp,
+            "X-Forwarded-For": "-",
             "X-Cache": res.cacheStatus || "PASS",
             "TLS": "TLS 1.3 Valid",
             "Status Code": statusStr
@@ -691,7 +807,7 @@
     var wIdx6 = firstHealthyWeb(s6.webNodes);
     var webId6 = "web-" + (wIdx6 + 1);
     var ok6 = res.statusCode === 200;
-    return [
+    var steps6 = [
       makeHop(1, "ถาม DNS ชี้ไปยัง Public VIP", "client", "dns", "DNS Query", "dns",
         "ผู้ใช้ได้ IP 203.0.113.10 ซึ่งเป็น Floating VIP",
         {
@@ -709,50 +825,56 @@
         {
           "Src IP": clientIp,
           "Dst IP:Port": "203.0.113.10:443",
-          "Protocol": "HTTPS",
+          "Protocol": "HTTP/1.1 (TLS 1.3)",
           "Host": host,
-          "X-Forwarded-For": clientIp,
+          "X-Forwarded-For": "-",
           "X-Cache": "PASS",
           "TLS": "TLS 1.3 Valid",
-          "Status Code": p1Up6 || fo6 ? "VIP Active" : "0 (No Gateway)"
+          "Status Code": p1Up6 || fo6 ? "VIP Active" : "0 (Timeout)"
         }),
-      makeHop(3, "VIP ส่งต่อเข้า " + activeProxy6, "vip", activeProxy6, "VRRP Route", p1Up6 || fo6 ? "ok" : "error",
-        p1Up6 ? "ส่งเข้า Proxy-1 (10.0.1.2)" : (fo6 ? "สลับเข้า Proxy-2 (10.0.1.3) ภายใน 1-3 วินาที" : "ส่งไม่ผ่านเพราะ Proxy-1 ดับ"),
+      makeHop(3, "VIP ผูกเข้า " + activeProxy6, "vip", activeProxy6, "VIP Binding", p1Up6 || fo6 ? "ok" : "error",
+        p1Up6 ? "แพ็กเก็ตเข้า Proxy-1 ที่ถือ VIP อยู่ (10.0.1.2)" : (fo6 ? "Keepalived สลับเจ้าของ VIP ไป Proxy-2 (10.0.1.3) ใน 1-3 วินาที" : "ส่งไม่ผ่านเพราะ Proxy-1 ดับ"),
         {
-          "Src IP": "203.0.113.10",
-          "Dst IP:Port": activeProxy6 === "proxy-2" ? "10.0.1.3:443" : "10.0.1.2:443",
-          "Protocol": "VRRP / Keepalived",
+          "Src IP": clientIp,
+          "Dst IP:Port": "203.0.113.10:443 -> " + (activeProxy6 === "proxy-2" ? "10.0.1.3" : "10.0.1.2"),
+          "Protocol": "Active NIC / 1:1 NAT (VRRP Control)",
           "Host": host,
-          "X-Forwarded-For": clientIp,
+          "X-Forwarded-For": "-",
           "X-Cache": "EDGE",
           "TLS": "TLS 1.3 Valid",
           "Status Code": p1Up6 || fo6 ? "Active" : "Down"
-        }),
-      makeHop(4, "กระจายงานเข้าคลัสเตอร์ " + webId6, activeProxy6, webId6, "Upstream Pass", ok6 ? "ok" : "error",
-        ok6 ? "ส่งต่อเข้าเว็บหลังบ้านพร้อมใช้งาน" : "ไม่พบโหนดที่ตอบสนองได้ครบวงจร",
-        {
-          "Src IP": activeProxy6 === "proxy-2" ? "10.0.1.3" : "10.0.1.2",
-          "Dst IP:Port": "10.0.1." + (21 + wIdx6) + ":8080",
-          "Protocol": "HTTP/1.1",
-          "Host": host,
-          "X-Forwarded-For": clientIp,
-          "X-Cache": "HIT",
-          "TLS": "Terminated at Proxy",
-          "Status Code": statusStr
-        }),
-      makeHop(5, "ส่งผลลัพธ์กลับผ่าน VIP", activeProxy6, "vip", "HTTPS Response", ok6 ? "ok" : "error",
-        ok6 ? "ระบบรอดพ้น Single Point of Failure ด้วยรหัส 200 OK" : "เว็บล่มสำหรับผู้ใช้ทุกฝ่าย",
-        {
-          "Src IP": "203.0.113.10:443",
-          "Dst IP:Port": clientIp,
-          "Protocol": "HTTPS",
-          "Host": host,
-          "X-Forwarded-For": clientIp,
-          "X-Cache": res.cacheStatus || "HIT",
-          "TLS": "TLS 1.3 Valid",
-          "Status Code": statusStr
         })
     ];
+    if (p1Up6 || fo6) {
+      steps6.push(
+        makeHop(4, "กระจายงานเข้าคลัสเตอร์ " + webId6, activeProxy6, webId6, "Upstream Pass", ok6 ? "ok" : "error",
+          ok6 ? "ส่งต่อเข้าเว็บหลังบ้านพร้อมใช้งาน" : "ไม่พบโหนดที่ตอบสนองได้ครบวงจร",
+          {
+            "Src IP": activeProxy6 === "proxy-2" ? "10.0.1.3" : "10.0.1.2",
+            "Dst IP:Port": "10.0.1." + (21 + wIdx6) + ":8080",
+            "Protocol": "HTTP/1.1",
+            "Host": host,
+            "X-Forwarded-For": clientIp,
+            "X-Forwarded-Proto": "https",
+            "X-Cache": "HIT",
+            "TLS": "Terminated at Proxy",
+            "Status Code": statusStr
+          }),
+        makeHop(5, "ส่งผลลัพธ์กลับผ่าน VIP", activeProxy6, "vip", "HTTPS Response", ok6 ? "ok" : "error",
+          ok6 ? "ระบบรอดพ้น Single Point of Failure ด้วยรหัส 200 OK" : "เว็บล่มสำหรับผู้ใช้ทุกฝ่าย",
+          {
+            "Src IP": "203.0.113.10:443",
+            "Dst IP:Port": clientIp,
+            "Protocol": "HTTP/1.1 (TLS 1.3)",
+            "Host": host,
+            "X-Forwarded-For": "-",
+            "X-Cache": res.cacheStatus || "HIT",
+            "TLS": "TLS 1.3 Valid",
+            "Status Code": statusStr
+          })
+      );
+    }
+    return steps6;
   }
 
   function renderPacketXray(container, steps, activeIdx, opts) {
@@ -1007,7 +1129,7 @@
   var CRISIS_ACTIONS = [
     { id: "restart-web", label: "รีสตาร์ท web-*", cost: 6, cooldownSec: 4 },
     { id: "restart-proxy1", label: "รีสตาร์ท Proxy-1", cost: 8, cooldownSec: 5 },
-    { id: "renew-tls", label: "certbot renew (526)", cost: 4, cooldownSec: 4 },
+    { id: "renew-tls", label: "certbot renew (TLS)", cost: 4, cooldownSec: 4 },
     { id: "fix-dns", label: "แก้ DNS -> .10", cost: 5, cooldownSec: 4 },
     { id: "rollback-nginx", label: "Rollback nginx (502)", cost: 5, cooldownSec: 4 },
     { id: "tighten-rl", label: "อัปเดตกฎบอท", cost: 6, cooldownSec: 5 }
@@ -1163,8 +1285,8 @@
 
     if (c.tlsExpired) {
       return {
-        statusCode: 526,
-        statusLabel: "526 Invalid SSL Certificate",
+        statusCode: 0,
+        statusLabel: "TLS Handshake Failed (ERR_CERT_DATE_INVALID)",
         uptimePct: 0,
         effectiveIn: effectiveIn,
         originLoad: originLoad,
@@ -1172,7 +1294,7 @@
         leakedBots: leakedBots,
         loads: loads,
         activeProxy: activeProxy,
-        failReason: "ใบรับรอง TLS หมดอายุที่ Edge กดซ่อม certbot renew ทันที",
+        failReason: "ใบรับรอง TLS หมดอายุที่หน้าด่าน เบราว์เซอร์ตัดตั้งแต่ TLS Handshake กด certbot renew ทันที",
         cacheStatus: "ERROR"
       };
     }
@@ -1473,8 +1595,8 @@
       c.firedEvents.tlsAndNginx = true;
       c.tlsExpired = true;
       c.nginxBroken = true;
-      appendCrisisLog(c, "err", "ระลอก 5: TLS หมดอายุ (526) และ nginx.conf พัง (502) พร้อมกัน");
-      pushCrisisAlert(c, "err", "TLS 526 + nginx.conf 502 ซ้อน", "กดทั้ง certbot renew และ Rollback nginx");
+      appendCrisisLog(c, "err", "ระลอก 5: ใบรับรอง TLS หมดอายุ (ERR_CERT) และ nginx.conf พัง (502) พร้อมกัน");
+      pushCrisisAlert(c, "err", "TLS หมดอายุ + nginx.conf 502 ซ้อน", "กดทั้ง certbot renew และ Rollback nginx");
     }
     if (curSec >= 54 && !c.firedEvents.proxyAndMutatedBots) {
       c.firedEvents.proxyAndMutatedBots = true;
@@ -1597,43 +1719,40 @@
       return "ok";
     }
 
-    var clientDnsLabel = c.dnsHijacked
-      ? "DNS .99"
-      : c.botFlood && !(upg.rateLimit && upg.xff)
-        ? "Bot+" + totalIn + " rps"
-        : c.botFlood && c.botMutated && upg.rateLimit && upg.xff
-          ? "Mut+" + totalIn + " rps"
-          : totalIn + " req/s";
-    var clientDnsStatus = c.dnsHijacked
-      ? "error"
-      : (c.botFlood && (!(upg.rateLimit && upg.xff) || c.botMutated)) ? "warn" : "dns";
+    var dnsLabel = c.dnsHijacked ? "DNS .99" : "ถาม DNS";
+    var trafficLabel = c.botFlood && !(upg.rateLimit && upg.xff)
+      ? "Bot+" + totalIn + " rps"
+      : c.botFlood && c.botMutated && upg.rateLimit && upg.xff
+        ? "Mut+" + totalIn + " rps"
+        : totalIn + " req/s";
 
-    var p1Label = !dnsOk ? "Bypassed" : !p1 ? "Offline" : c.tlsExpired ? "526 TLS" : c.nginxBroken ? "502 Nginx" : "VIP .10";
+    var p1Label = !dnsOk ? "Bypassed" : !p1 ? "Offline" : c.tlsExpired ? "TLS Exp" : c.nginxBroken ? "502 Nginx" : sim.statusCode === 429 ? "429 Ban" : trafficLabel;
     var p1Bi = dnsOk && p1 && !c.tlsExpired && !c.nginxBroken;
-    var p2Label = !dnsOk ? (fo ? "VIP Sync" : "Off") : !p1 && fo ? (c.tlsExpired ? "526 TLS" : c.nginxBroken ? "502 Nginx" : "Failover .10") : (fo ? "VIP Sync" : "Off");
+    var p2Label = !dnsOk ? (fo ? "VIP Sync" : "Off") : !p1 && fo ? (c.tlsExpired ? "TLS Exp" : c.nginxBroken ? "502 Nginx" : "Failover .10") : (fo ? "VIP Sync" : "Off");
     var p2Bi = dnsOk && !p1 && fo && !c.tlsExpired && !c.nginxBroken;
 
     var edges = [
       {
         from: "client",
         to: "dns",
-        label: clientDnsLabel,
+        label: dnsLabel,
         reverseLabel: c.dnsHijacked ? "203.0.113.99" : "203.0.113.10",
-        status: clientDnsStatus,
+        status: c.dnsHijacked ? "error" : "dns",
         reverseStatus: c.dnsHijacked ? "error" : "dns",
         bidirectional: true
       },
       {
-        from: "dns",
+        from: "client",
         to: "proxy-1",
         label: p1Label,
         reverseLabel: p1Bi && sim.statusCode === 200 ? "200" : "",
-        status: !dnsOk ? "idle" : (!p1 || c.tlsExpired || c.nginxBroken || sim.statusCode === 429 ? "error" : "ok"),
+        status: !dnsOk ? "idle" : (!p1 || c.tlsExpired || c.nginxBroken || sim.statusCode === 429 ? "error" : (c.botFlood && (!(upg.rateLimit && upg.xff) || c.botMutated)) ? "warn" : "ok"),
+        reverseStatus: sim.statusCode === 200 ? "ok" : "error",
         dashed: !dnsOk || !p1,
         bidirectional: p1Bi
       },
       {
-        from: "dns",
+        from: "client",
         to: "proxy-2",
         label: p2Label,
         status: !dnsOk || p1 || !fo ? "idle" : (c.tlsExpired || c.nginxBroken ? "error" : "accent"),
@@ -1668,7 +1787,7 @@
     }
 
     var p1Sub = c.tlsExpired
-      ? "TLS Expired (526)"
+      ? "TLS Expired (ERR_CERT)"
       : c.nginxBroken
         ? "502 Bad proxy_pass"
         : (upg.xff ? "XFF: ON" : "XFF: OFF") + (upg.rateLimit ? (c.botMutated ? " · RL!" : " · RL") : "");
@@ -1688,9 +1807,9 @@
           id: "dns",
           x: 98,
           y: 266,
-          label: "DNS -> VIP",
-          sub: c.dnsHijacked ? "-> 203.0.113.99" : "203.0.113.10",
-          status: c.dnsHijacked ? "error" : "ok"
+          label: "DNS Resolver",
+          sub: c.dnsHijacked ? "198.51.100.53 -> .99" : "198.51.100.53 -> .10",
+          status: c.dnsHijacked ? "error" : "dns"
         },
         {
           id: "proxy-1",
@@ -1698,7 +1817,7 @@
           y: 96,
           label: p1 ? "Proxy-1 (เปิด)" : "Proxy-1 (ดับ)",
           sub: p1Sub,
-          status: p1 ? (sim.statusCode === 429 || sim.statusCode === 526 || sim.statusCode === 502 ? "error" : "accent") : "error",
+          status: p1 ? (sim.statusCode === 429 || c.tlsExpired || sim.statusCode === 502 ? "error" : "accent") : "error",
           clickable: true
         },
         {
@@ -1721,13 +1840,15 @@
     if (c.dnsHijacked) {
       return [{ path: ["client", "dns"], color: "error", rateMs: 650, bounceAtEnd: true }];
     }
-    if (sim.statusCode === 0) {
-      return [{ path: ["client", "dns", "proxy-1"], color: "error", rateMs: 740, bounceAtEnd: true }];
+    var streams = [{ path: ["client", "dns"], color: "accent", rateMs: 2600 }];
+    if (sim.statusCode === 0 && !c.tlsExpired) {
+      streams.push({ path: ["client", "proxy-1"], color: "error", rateMs: 740, bounceAtEnd: true });
+      return streams;
     }
     if (c.tlsExpired || c.nginxBroken || sim.statusCode === 429) {
-      return [{ path: ["client", "dns", sim.activeProxy], color: "error", rateMs: 680, bounceAtEnd: true }];
+      streams.push({ path: ["client", sim.activeProxy], color: "error", rateMs: 680, bounceAtEnd: true });
+      return streams;
     }
-    var streams = [];
     var targets = upg.roundRobin ? nodeCount : 1;
     var activeFound = false;
     for (var i = 0; i < targets; i += 1) {
@@ -1736,7 +1857,7 @@
         activeFound = true;
         var ok = up && sim.loads[i] <= 4;
         streams.push({
-          path: ["client", "dns", sim.activeProxy, "web-" + (i + 1)],
+          path: ["client", sim.activeProxy, "web-" + (i + 1)],
           color: ok ? "ok" : "error",
           rateMs: 560 + i * 110,
           bounceAtEnd: !ok
@@ -1744,15 +1865,15 @@
       }
     }
     if (!activeFound) {
-      streams.push({ path: ["client", "dns", sim.activeProxy], color: "error", rateMs: 720, bounceAtEnd: true });
+      streams.push({ path: ["client", sim.activeProxy], color: "error", rateMs: 720, bounceAtEnd: true });
     }
     if (c.botFlood) {
       if (upg.rateLimit && upg.xff && c.botMutated) {
-        streams.push({ path: ["client", "dns", sim.activeProxy, "web-1"], color: "error", rateMs: 420, speedMs: 240, bounceAtEnd: true });
+        streams.push({ path: ["client", sim.activeProxy, "web-1"], color: "error", rateMs: 420, speedMs: 240, bounceAtEnd: true });
       } else if (upg.rateLimit && upg.xff) {
-        streams.push({ path: ["client", "dns", sim.activeProxy], color: "warn", rateMs: 440, speedMs: 240, bounceAtEnd: true });
+        streams.push({ path: ["client", sim.activeProxy], color: "warn", rateMs: 440, speedMs: 240, bounceAtEnd: true });
       } else if (!upg.rateLimit) {
-        streams.push({ path: ["client", "dns", sim.activeProxy, "web-1"], color: "error", rateMs: 420, speedMs: 240, bounceAtEnd: true });
+        streams.push({ path: ["client", sim.activeProxy, "web-1"], color: "error", rateMs: 420, speedMs: 240, bounceAtEnd: true });
       }
     }
     return streams;

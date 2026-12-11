@@ -144,15 +144,15 @@
           "register": "register-svc:5000"
         }
       },
-      "initialNginx": "server {\n  server_name rank0tech.ac.th;\n\n  location / {\n    proxy_pass http://main-web:3000;\n    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n  }\n  gzip on;\n}",
+      "initialNginx": "server {\n  server_name rank0tech.ac.th;\n\n  location / {\n    proxy_pass http://cluster_web;\n    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n  }\n  gzip on;\n}",
       "diagnosis": {
         "id": "diag-inc-1",
         "question": "จากหลักฐานที่สืบได้ ต้นตอของคดี INC-01 คือข้อใด",
         "choices": [
-          "โหนด web-1..3 หลังบ้านดับพร้อมกันหมด",
-          "ใบรับรอง HTTPS/TLS ที่หน้าด่านหมดอายุ",
-          "A-Record ของ rank0tech.ac.th ชี้ผิดไป 203.0.113.99 (เครื่องที่ไม่ทำงาน) แม้ Proxy-1 ยังเปิดอยู่",
-          "Nginx เปิด Rate Limit โดยลืม X-Forwarded-For"
+          "โหนดหลังบ้าน web-1..3 หยุดทำงานพร้อมกันทั้งหมดจน Proxy ตอบ 502",
+          "ใบรับรอง HTTPS/TLS ที่ Reverse Proxy หมดอายุจนจับมือไม่สำเร็จ",
+          "A-Record ชี้ผิดไป 203.0.113.99 แม้เครื่อง Proxy-1 ยังเปิดอยู่",
+          "Nginx เปิด Rate Limit โดยไม่ส่ง X-Forwarded-For จนแบน 10.0.1.2"
         ],
         "correctIndex": 2,
         "explanation": "คำสั่ง nslookup และ ping แสดงให้เห็นว่า DNS ตอบ 203.0.113.99 ซึ่งเป็นเครื่องที่ไม่ทำงาน ทำให้รอจน Timeout และไปไม่ถึง Proxy-1 (203.0.113.10)",
@@ -213,10 +213,10 @@
         "id": "diag-inc-2",
         "question": "สาเหตุที่ทำให้ sinfo.rank0tech.ac.th ขึ้น 502 และ library.rank0tech.ac.th แสดงผลผิดคืออะไร",
         "choices": [
-          "DNS ชี้ไป 203.0.113.99 (เครื่องที่ไม่ทำงาน)",
-          "บล็อก sinfo.rank0tech.ac.th ชี้ไป offline-node:9999 (502) ส่วน library.rank0tech.ac.th ชี้ผิดไป main-web:3000",
-          "บอทกำลังยิง Bot Flood 12 req/s เข้าคลัสเตอร์",
-          "ไม่ได้เปิด Gzip Compression บนเซิร์ฟเวอร์"
+          "DNS A-Record ของ sinfo ชี้ไป 203.0.113.99 ส่วน library ชี้ไปไอพีภายใน 10.0.1.2",
+          "sinfo ชี้ไป offline-node:9999 (502) ส่วน library ชี้ผิดไป main-web:3000",
+          "บอทกำลังยิง Bot Flood 12 req/s เข้าคลัสเตอร์จนพอร์ตลงทะเบียนและห้องสมุดล่ม",
+          "ไม่ได้เปิด Gzip Compression และไม่ได้แนบ X-Forwarded-For ในบล็อกซับโดเมน"
         ],
         "correctIndex": 1,
         "explanation": "เมื่อตรวจ error.log และแท็บ nginx.conf พบว่า server_name sinfo.rank0tech.ac.th ชี้ไปยังโหนดที่ปิด (502) และ library.rank0tech.ac.th ดันส่งต่อผิดบริการไป main-web:3000",
@@ -272,15 +272,15 @@
           "register": "register-svc:5000"
         }
       },
-      "initialNginx": "server {\n  server_name rank0tech.ac.th;\n\n  gzip off;\n\n  location / {\n    proxy_pass http://main-web:3000;\n  }\n}",
+      "initialNginx": "server {\n  server_name rank0tech.ac.th;\n\n  gzip off;\n\n  location / {\n    proxy_pass http://cluster_web;\n  }\n}",
       "diagnosis": {
         "id": "diag-inc-3",
         "question": "เหตุการณ์ 429 ทั้งระบบและการไม่บีบอัดข้อมูลใน INC-03 เกิดจากข้อใด",
         "choices": [
-          "Proxy ไม่ส่ง Header X-Forwarded-For ทำให้ Rate Limit แบนไอพี Proxy 10.0.1.2 และยังไม่เปิด gzip บีบอัดข้อมูล",
-          "Proxy-1 ดับและ Keepalived VIP ไม่ย้ายไป Proxy-2",
-          "web-2 ดับโดยไม่มี Health Check",
-          "ใบรับรอง HTTPS หมดอายุจึงตอบ 429"
+          "Proxy ไม่ส่ง X-Forwarded-For จนแบน 10.0.1.2 และตั้ง gzip off ไว้",
+          "Proxy-1 ดับโดยไม่เปิด Keepalived VIP และไม่ได้เปิด Edge Caching ไว้",
+          "โหนด web-2 ดับโดยไม่เปิด Health Check และปิดการบีบอัดที่ฐานข้อมูล",
+          "ใบรับรอง HTTPS/TLS หมดอายุและตั้งพอร์ต proxy_pass ของหน้าหลักผิด"
         ],
         "correctIndex": 0,
         "explanation": "access.log ชี้ว่าหลังบ้านเห็นทุกคำขอเป็น 10.0.1.2 (Proxy) ตัวเดียว และ Network Trace แสดง Content-Encoding: identity เพราะ gzip ยังเป็น off",
@@ -336,18 +336,18 @@
           "register": "register-svc:5000"
         }
       },
-      "initialNginx": "server {\n  server_name rank0tech.ac.th;\n\n  gzip on;\n\n  location / {\n    proxy_pass http://main-web:3000;\n    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n  }\n}",
+      "initialNginx": "server {\n  server_name rank0tech.ac.th;\n\n  gzip on;\n\n  location / {\n    proxy_pass http://cluster_web;\n    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n  }\n}",
       "diagnosis": {
         "id": "diag-inc-4",
         "question": "การแก้ไขคดี INC-04 ให้ครบทั้งความปลอดภัยและประสิทธิภาพต้องจัดการ 3 จุดใด",
         "choices": [
-          "ปิด Rate Limit และปิด Health Check ทั้งหมด",
-          "แก้ DNS ไป 203.0.113.99 และปิด Proxy-1",
-          "เปลี่ยนจาก Reverse Proxy เป็น Forward Proxy",
-          "ต่ออายุใบรับรอง TLS (ACME/certbot) ที่หน้าด่าน, เปิด WAF กรอง Layer 7 และเปิด Edge Caching"
+          "ปิด Rate Limit ที่หน้าด่าน, ปิด Health Check คลัสเตอร์ และชี้ DNS ไป .99",
+          "ย้าย DNS ไปชี้ web-1 ตรง, เปิดพอร์ต :8080 สาธารณะ และปิด gzip ใน Nginx",
+          "เปลี่ยน Reverse Proxy เป็น Forward Proxy, ลบ Proxy-2 และปิด Keepalived",
+          "ต่ออายุ TLS (certbot), เปิด WAF กรอง Layer 7 และเปิด Edge Caching"
         ],
         "correctIndex": 3,
-        "explanation": "SSL/TLS Termination (TLS 1.3) และ ACME อยู่ที่ Proxy (แก้ด้วย certbot renew; เบราว์เซอร์แสดง ERR_CERT_DATE_INVALID หรือรหัสเฉพาะ Cloudflare 526), WAF กัน SQLi/XSS บน api.rank0tech.ac.th และ Caching เปลี่ยน MISS เป็น HIT",
+        "explanation": "SSL/TLS Termination (TLS 1.3) และ ACME อยู่ที่ Proxy (แก้ด้วย certbot renew; เมื่อใบรับรองหน้า Proxy หมดอายุ เบราว์เซอร์จะหยุดตั้งแต่ TLS Handshake ด้วย ERR_CERT_DATE_INVALID ต่างจาก Cloudflare 526 ซึ่งเป็นกรณีใบรับรอง Origin ไม่ถูกต้อง), WAF กัน SQLi/XSS บน api.rank0tech.ac.th และ Caching เปลี่ยน MISS เป็น HIT",
         "singleAttempt": true,
         "shuffleChoices": true
       },
@@ -409,10 +409,10 @@
         "id": "diag-inc-5",
         "question": "เหตุใดในคดี INC-05 แค่เปิด Proxy-1 กลับมาอย่างเดียวจึงยังไม่เพียงพอที่จะรอดวิกฤต",
         "choices": [
-          "เพราะ DNS ต้องชี้ไป 203.0.113.99 เท่านั้น",
-          "เพราะต้องปิด main-web ที่พอร์ต 3000 ออก",
-          "เพราะ Proxy-1 เดี่ยวเป็น SPOF ต้องมี VIP Failover และยังมี web-2 ดับ (ต้องเปิด Health Check) กับบอท 12 req/s (ต้องเปิด Cache + Rate Limit)",
-          "เพราะต้องลบ Proxy-2 ออกจากคลัสเตอร์ก่อน"
+          "เพราะ DNS ยังชี้ไป 203.0.113.99 ต้องแก้ A-Record และเปลี่ยนพอร์ต main-web เป็น 8080",
+          "เพราะต้องปิด web-1 และ web-3 ออกก่อน แล้วสลับโหลดเป็น Single Backend พร้อมปิด Gzip",
+          "เพราะยังขาด VIP กัน SPOF, ขาด Health Check ตัด web-2 และขาด Cache+RL กันบอท",
+          "เพราะต้องลบ Proxy-2 ออกจากคลัสเตอร์ และต่ออายุใบรับรอง TLS คู่กับเปิด WAF เพิ่ม"
         ],
         "correctIndex": 2,
         "explanation": "วิกฤตซ้อนเกิดจาก 3 ชั้น: ไม่มี Failover ที่ชั้นหน้าด่าน, ไม่มี Health Check ตัด web-2 ที่หยุดทำงาน และไม่มี Cache + Rate Limit ป้องกัน Bot Flood 12 req/s",
@@ -442,7 +442,7 @@
           "choices": [
             {
               "id": "pre-1-c0",
-              "text": "Proxy Cache Server",
+              "text": "Reverse Proxy Cache Server",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: DNS ทำหน้าที่เป็นสมุดโทรศัพท์ของอินเทอร์เน็ต แปลงชื่อโดเมน rank0tech.ac.th เป็นเลขไอพีเพื่อให้เครื่องต้นทางเชื่อมต่อไปยังเซิร์ฟเวอร์ได้ถูกเครื่อง"
             },
@@ -454,13 +454,13 @@
             },
             {
               "id": "pre-1-c2",
-              "text": "Load Balancer",
+              "text": "Round Robin Load Balancer",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: DNS ทำหน้าที่เป็นสมุดโทรศัพท์ของอินเทอร์เน็ต แปลงชื่อโดเมน rank0tech.ac.th เป็นเลขไอพีเพื่อให้เครื่องต้นทางเชื่อมต่อไปยังเซิร์ฟเวอร์ได้ถูกเครื่อง"
             },
             {
               "id": "pre-1-c3",
-              "text": "Firewall Gateway",
+              "text": "Layer 7 Firewall Gateway",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: DNS ทำหน้าที่เป็นสมุดโทรศัพท์ของอินเทอร์เน็ต แปลงชื่อโดเมน rank0tech.ac.th เป็นเลขไอพีเพื่อให้เครื่องต้นทางเชื่อมต่อไปยังเซิร์ฟเวอร์ได้ถูกเครื่อง"
             }
@@ -474,25 +474,25 @@
           "choices": [
             {
               "id": "pre-2-c0",
-              "text": "ไม่มีไฟล์ภาพในเครื่องผู้ใช้",
+              "text": "DNS Resolver แปลงชื่อซับโดเมน sinfo.rank0tech.ac.th เป็นไอพีผิดเครื่อง",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: 502 Bad Gateway แปลว่าประตูหน้าบ้าน (Proxy) ยังทำงานอยู่ แต่ไม่สามารถรับคำตอบที่ถูกต้องจากเซิร์ฟเวอร์หลังบ้าน (Upstream) ได้"
             },
             {
               "id": "pre-2-c1",
-              "text": "โดเมนของมหาลัยหมดอายุ",
+              "text": "แอปของ sinfo.rank0tech.ac.th ยังเปิดอยู่ แต่ไม่มีไฟล์หน้าแรกที่เรียกหา",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: 502 Bad Gateway แปลว่าประตูหน้าบ้าน (Proxy) ยังทำงานอยู่ แต่ไม่สามารถรับคำตอบที่ถูกต้องจากเซิร์ฟเวอร์หลังบ้าน (Upstream) ได้"
             },
             {
               "id": "pre-2-c2",
-              "text": "Proxy ติดต่อบริการหลังบ้านของ sinfo.rank0tech.ac.th ไม่ได้ หรือส่งไปพอร์ตที่ปิดอยู่",
+              "text": "Proxy ติดต่อบริการหลังบ้านของ sinfo.rank0tech.ac.th ไม่ได้หรือพอร์ตปิด",
               "isCorrect": true,
               "feedback": "502 Bad Gateway แปลว่าประตูหน้าบ้าน (Proxy) ยังทำงานอยู่ แต่ไม่สามารถรับคำตอบที่ถูกต้องจากเซิร์ฟเวอร์หลังบ้าน (Upstream) ได้"
             },
             {
               "id": "pre-2-c3",
-              "text": "รหัสผ่านอินเทอร์เน็ตหอพักหมดอายุ",
+              "text": "ระบบ Rate Limit สั่งบล็อกไอพีผู้ใช้ชั่วคราวเพราะรีเฟรชหน้าเว็บถี่เกินไป",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: 502 Bad Gateway แปลว่าประตูหน้าบ้าน (Proxy) ยังทำงานอยู่ แต่ไม่สามารถรับคำตอบที่ถูกต้องจากเซิร์ฟเวอร์หลังบ้าน (Upstream) ได้"
             }
@@ -506,25 +506,25 @@
           "choices": [
             {
               "id": "pre-3-c0",
-              "text": "Reverse Proxy อยู่หน้ากลุ่มเซิร์ฟเวอร์",
+              "text": "วาง Reverse Proxy หน้ากลุ่มเซิร์ฟเวอร์เพื่อรับหน้าและแจกงาน",
               "isCorrect": true,
               "feedback": "Reverse Proxy ทำหน้าที่รับคำขอจากภายนอกแทนเซิร์ฟเวอร์จริง ช่วยซ่อนไอพีภายใน จัดเส้นทาง แคช และกระจายโหลดได้"
             },
             {
               "id": "pre-3-c1",
-              "text": "Forward Proxy ติดตั้งเฉพาะในเบราว์เซอร์",
+              "text": "ตั้ง Forward Proxy ฝั่งเครื่องผู้ใช้เพื่อซ่อนไอพีเวลาออกเน็ต",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: Reverse Proxy ทำหน้าที่รับคำขอจากภายนอกแทนเซิร์ฟเวอร์จริง ช่วยซ่อนไอพีภายใน จัดเส้นทาง แคช และกระจายโหลดได้"
             },
             {
               "id": "pre-3-c2",
-              "text": "ปิดพอร์ต 80 และ 443 บนทุกเครื่อง",
+              "text": "เพิ่มระเบียน DNS A-Record หลายชุดโดยเปิดพอร์ต 3000 ตรงสู่ภายนอก",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: Reverse Proxy ทำหน้าที่รับคำขอจากภายนอกแทนเซิร์ฟเวอร์จริง ช่วยซ่อนไอพีภายใน จัดเส้นทาง แคช และกระจายโหลดได้"
             },
             {
               "id": "pre-3-c3",
-              "text": "เปิด IP สาธารณะของแอป (203.0.113.11:3000) ให้ทุกคนเข้าตรง",
+              "text": "เปิด Public IP ของแอป (203.0.113.11:3000) ให้เบราว์เซอร์เข้าถึงตรง",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: Reverse Proxy ทำหน้าที่รับคำขอจากภายนอกแทนเซิร์ฟเวอร์จริง ช่วยซ่อนไอพีภายใน จัดเส้นทาง แคช และกระจายโหลดได้"
             }
@@ -538,25 +538,25 @@
           "choices": [
             {
               "id": "pre-4-c0",
-              "text": "ลดความเร็วลง 33% แต่ยังเข้าได้ปกติ",
+              "text": "เว็บยังเข้าได้ปกติแต่ความจุรวมของระบบจะลดลงเหลือ 2 ใน 3",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: ต่อให้หลังบ้านมีหลายเครื่อง แต่หากประตูทางเข้าหลักมีเพียงตัวเดียว จุดนั้นจะกลายเป็น Single Point of Failure (SPOF) ทันที"
             },
             {
               "id": "pre-4-c1",
-              "text": "เบราว์เซอร์จะเดา IP ของ web-1 ได้เองอัตโนมัติ",
+              "text": "เบราว์เซอร์จะข้ามประตูหน้าไปเชื่อมต่อไปยัง web-1..3 โดยตรง",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: ต่อให้หลังบ้านมีหลายเครื่อง แต่หากประตูทางเข้าหลักมีเพียงตัวเดียว จุดนั้นจะกลายเป็น Single Point of Failure (SPOF) ทันที"
             },
             {
               "id": "pre-4-c2",
-              "text": "เปิดได้เฉพาะหน้า library.rank0tech.ac.th",
+              "text": "DNS จะย้ายทราฟฟิกทั้งหมดไปหาพอร์ต 8080 ของเครื่องหลังบ้านเอง",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: ต่อให้หลังบ้านมีหลายเครื่อง แต่หากประตูทางเข้าหลักมีเพียงตัวเดียว จุดนั้นจะกลายเป็น Single Point of Failure (SPOF) ทันที"
             },
             {
               "id": "pre-4-c3",
-              "text": "เว็บล่มทั้งหมด 100% เพราะเกิด Single Point of Failure",
+              "text": "เว็บล่มทั้งหมด 100% เพราะประตูหน้าคือ Single Point of Failure",
               "isCorrect": true,
               "feedback": "ต่อให้หลังบ้านมีหลายเครื่อง แต่หากประตูทางเข้าหลักมีเพียงตัวเดียว จุดนั้นจะกลายเป็น Single Point of Failure (SPOF) ทันที"
             }
@@ -609,25 +609,25 @@
           "choices": [
             {
               "id": "post-2-c0",
-              "text": "404 = ไฟดับทั้งศูนย์ข้อมูล",
+              "text": "404 = ใบรับรอง TLS หมดอายุ / 502 = หน้าเว็บโหลดไฟล์ครบสมบูรณ์",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: 502 Bad Gateway เกิดเมื่อ Proxy ติดต่อหลังบ้านไม่ได้ ส่วน 503 Service Unavailable เกิดเมื่อหลังบ้านรับทราฟฟิกเกินกำลัง"
             },
             {
               "id": "post-2-c1",
-              "text": "200 = บอทถูกบล็อกเรียบร้อย",
+              "text": "200 = บอทถูกบล็อกที่หน้าด่าน / 429 = ไม่พบเส้นทางไฟล์บนเซิร์ฟเวอร์",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: 502 Bad Gateway เกิดเมื่อ Proxy ติดต่อหลังบ้านไม่ได้ ส่วน 503 Service Unavailable เกิดเมื่อหลังบ้านรับทราฟฟิกเกินกำลัง"
             },
             {
               "id": "post-2-c2",
-              "text": "502 = Proxy คุยกับ Upstream ไม่สำเร็จ / 503 = เซิร์ฟเวอร์รับโหลดไม่ไหว",
+              "text": "502 = Proxy คุยกับหลังบ้านไม่ได้ / 503 = เซิร์ฟเวอร์รับโหลดไม่ไหว",
               "isCorrect": true,
               "feedback": "502 Bad Gateway เกิดเมื่อ Proxy ติดต่อหลังบ้านไม่ได้ ส่วน 503 Service Unavailable เกิดเมื่อหลังบ้านรับทราฟฟิกเกินกำลัง"
             },
             {
               "id": "post-2-c3",
-              "text": "429 = พอร์ต DNS ปิดทำงาน",
+              "text": "429 = DNS ชี้ไปเครื่องที่ไม่ทำงาน / 503 = พิมพ์ชื่อซับโดเมนผิดพลาด",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: 502 Bad Gateway เกิดเมื่อ Proxy ติดต่อหลังบ้านไม่ได้ ส่วน 503 Service Unavailable เกิดเมื่อหลังบ้านรับทราฟฟิกเกินกำลัง"
             }
@@ -641,25 +641,25 @@
           "choices": [
             {
               "id": "post-3-c0",
-              "text": "เปิดพอร์ต :8080 ของเครื่องหลังบ้านให้สาธารณะเข้าถึงโดยตรง",
+              "text": "ปิด Reverse Proxy ชั่วคราว + เปิดพอร์ต :8080 ให้ผู้ใช้เข้าตรง",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: Caching ลดภาระการประมวลผลซ้ำที่หลังบ้าน ส่วน Rate Limiting คัดกรองและตัดคำขอจากบอทที่ส่งถี่ผิดปกติที่หน้าด่าน"
             },
             {
               "id": "post-3-c1",
-              "text": "Caching เก็บคำตอบหน้ายอดนิยม + Rate Limiting จำกัดคำขอต่อไอพี",
+              "text": "เปิด Caching พักหน้าอ่านซ้ำ + เปิด Rate Limiting จำกัดคำขอต่อไอพี",
               "isCorrect": true,
               "feedback": "Caching ลดภาระการประมวลผลซ้ำที่หลังบ้าน ส่วน Rate Limiting คัดกรองและตัดคำขอจากบอทที่ส่งถี่ผิดปกติที่หน้าด่าน"
             },
             {
               "id": "post-3-c2",
-              "text": "ลบ DNS Record ของ Proxy-2 ออก",
+              "text": "ลบระเบียน DNS ของ Proxy-2 ออก + เปลี่ยน TTL ให้สั้นลงเหลือ 1 วิ",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: Caching ลดภาระการประมวลผลซ้ำที่หลังบ้าน ส่วน Rate Limiting คัดกรองและตัดคำขอจากบอทที่ส่งถี่ผิดปกติที่หน้าด่าน"
             },
             {
               "id": "post-3-c3",
-              "text": "เปลี่ยน Load Balancing กลับเป็น Single Backend",
+              "text": "สลับโหลดเป็น Single Backend + ปิด Health Check เพื่อลดการตรวจเช็ก",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: Caching ลดภาระการประมวลผลซ้ำที่หลังบ้าน ส่วน Rate Limiting คัดกรองและตัดคำขอจากบอทที่ส่งถี่ผิดปกติที่หน้าด่าน"
             }
@@ -673,25 +673,25 @@
           "choices": [
             {
               "id": "post-4-c0",
-              "text": "เพราะ VIP (203.0.113.10) สามารถย้ายมาผูกกับ Proxy-2 ได้ทันทีเมื่อ Proxy-1 ดับ",
+              "text": "VIP 203.0.113.10 ย้ายไปผูก Proxy-2 ได้ในไม่กี่วินาทีโดย DNS ยังชี้เลขเดิม",
               "isCorrect": true,
               "feedback": "DNS ยังชี้มาที่ VIP เดิม (203.0.113.10) ตลอดเวลา เมื่อ Proxy-1 ล่ม Keepalived VIP จะสลับไปที่ Proxy-2 ภายในราว 1-3 วินาที จึงไม่ต้องรอ DNS Cache หมดอายุ"
             },
             {
               "id": "post-4-c1",
-              "text": "เพราะ VIP เปลี่ยน HTTP เป็น FTP อัตโนมัติ",
+              "text": "Keepalived สั่งล้าง DNS Cache ของผู้ให้บริการอินเทอร์เน็ตทั่วประเทศทันที",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: DNS ยังชี้มาที่ VIP เดิม (203.0.113.10) ตลอดเวลา เมื่อ Proxy-1 ล่ม Keepalived VIP จะสลับไปที่ Proxy-2 ภายในราว 1-3 วินาที จึงไม่ต้องรอ DNS Cache หมดอายุ"
             },
             {
               "id": "post-4-c2",
-              "text": "เพราะ Keepalived เพิ่มแรมให้เครื่อง web-1 ได้",
+              "text": "Proxy-2 จะแปลงคำขอ HTTPS ไปเป็นพอร์ต 8080 และข้ามขั้นตอนถาม DNS ทั้งหมด",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: DNS ยังชี้มาที่ VIP เดิม (203.0.113.10) ตลอดเวลา เมื่อ Proxy-1 ล่ม Keepalived VIP จะสลับไปที่ Proxy-2 ภายในราว 1-3 วินาที จึงไม่ต้องรอ DNS Cache หมดอายุ"
             },
             {
               "id": "post-4-c3",
-              "text": "เพราะ VIP ปิดการใช้ Reverse Proxy ทั้งหมด",
+              "text": "เบราว์เซอร์จะสลับไปถาม IP สำรองจากไฟล์คอนฟิกของ web-1..3 โดยอัตโนมัติ",
               "isCorrect": false,
               "feedback": "ยังไม่ตรงประเด็น: DNS ยังชี้มาที่ VIP เดิม (203.0.113.10) ตลอดเวลา เมื่อ Proxy-1 ล่ม Keepalived VIP จะสลับไปที่ Proxy-2 ภายในราว 1-3 วินาที จึงไม่ต้องรอ DNS Cache หมดอายุ"
             }
@@ -710,19 +710,19 @@
         "choices": [
           {
             "id": "cap-1-c0",
-            "text": "ปล่อยให้ DNS ชี้ตรงเข้าพอร์ต 5000 ของเครื่อง register-svc โดยไม่ผ่าน Proxy",
+            "text": "ให้ DNS ชี้ตรงเข้า Public IP พอร์ต 5000 ของเครื่อง register-svc แล้วค่อยทำ Rate Limit และแคชภายในตัวแอปเองโดยไม่วาง Proxy",
             "isCorrect": false,
             "feedback": "ยังเสี่ยงทำให้ระบบล่มเมื่อทราฟฟิกสูงหรือประตูหลักดับ"
           },
           {
             "id": "cap-1-c1",
-            "text": "ให้ DNS ชี้มายัง Virtual IP ของ Reverse Proxy คู่ แล้วใช้ Routing + Rate Limiting + Load Balancing ส่งต่อเข้าคลัสเตอร์ภายใน",
+            "text": "ให้ DNS ชี้ไป VIP ของ Reverse Proxy คู่ แล้วใช้ Routing + Rate Limiting + Load Balancing ส่งต่อเข้าคลัสเตอร์ภายใน",
             "isCorrect": true,
             "feedback": "แนวทางนี้ป้องกัน SPOF และปกป้องหลังบ้านได้ครบถ้วน"
           },
           {
             "id": "cap-1-c2",
-            "text": "ใช้ Forward Proxy บนเครื่องผู้ใช้ทำ Load Balancing แทนเซิร์ฟเวอร์",
+            "text": "ตั้ง Forward Proxy บนเครื่องผู้ใช้ทุกเครื่องให้ทำ Load Balancing และกรองบอทแทนเซิร์ฟเวอร์ก่อนส่งคำขอเข้าเครื่องหลังบ้านตรง",
             "isCorrect": false,
             "feedback": "ยังเสี่ยงทำให้ระบบล่มเมื่อทราฟฟิกสูงหรือประตูหลักดับ"
           }
@@ -736,19 +736,19 @@
         "choices": [
           {
             "id": "cap-2-c0",
-            "text": "สั่งรีสตาร์ทเครื่อง web-1..3 ทุกเครื่องพร้อมกันทันทีโดยไม่ดูสถานะ",
+            "text": "สั่งรีสตาร์ทเครื่อง web-1..3 และ Reverse Proxy ทุกเครื่องพร้อมกันทันที เพื่อให้ระบบล้างหน่วยความจำก่อนค่อยเปิดดู Log ย้อนหลัง",
             "isCorrect": false,
             "feedback": "ยังเสี่ยงทำให้ระบบล่มเมื่อทราฟฟิกสูงหรือประตูหลักดับ"
           },
           {
             "id": "cap-2-c1",
-            "text": "ตรวจ DNS Resolution -> สถานะ VIP/Reverse Proxy และ Error Code (502/503/429) -> ดู Log/XFF และโหลดของบริการหลังบ้านทีละชั้น",
+            "text": "ตรวจ DNS -> เช็กสถานะ VIP/Reverse Proxy และ Error Code (502/503/429) -> ดู Log/XFF และโหลดของบริการหลังบ้านทีละชั้น",
             "isCorrect": true,
             "feedback": "แนวทางนี้ป้องกัน SPOF และปกป้องหลังบ้านได้ครบถ้วน"
           },
           {
             "id": "cap-2-c2",
-            "text": "ลบ Cache และปิด Rate Limiting ออกให้หมดเพื่อให้ทุกคนเข้าพร้อมกัน",
+            "text": "ปิด Edge Cache และปิด Rate Limiting ชั่วคราวทั้งหมด พร้อมเปิดพอร์ตหลังบ้านตรงเพื่อให้ผู้ใช้เข้าถึงเซิร์ฟเวอร์ได้เร็วที่สุด",
             "isCorrect": false,
             "feedback": "ยังเสี่ยงทำให้ระบบล่มเมื่อทราฟฟิกสูงหรือประตูหลักดับ"
           }
@@ -1038,25 +1038,25 @@
         "choices": [
           {
             "id": "q-0-1-c0",
-            "text": "แปลงชื่อเว็บให้เป็นเลข IP",
+            "text": "แปลงชื่อโดเมนให้เป็นเลข IP ของเซิร์ฟเวอร์",
             "isCorrect": true,
             "feedback": "DNS เหมือนสมุดโทรศัพท์ เปลี่ยนชื่อที่คนจำง่าย (rank0tech.ac.th) ให้เป็นตัวเลขที่คอมพิวเตอร์ใช้ (203.0.113.10)"
           },
           {
             "id": "q-0-1-c1",
-            "text": "เก็บรูปภาพและวิดีโอของเว็บ",
+            "text": "เข้ารหัสข้อมูลคำขอด้วยใบรับรอง HTTPS/TLS",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: DNS เหมือนสมุดโทรศัพท์ เปลี่ยนชื่อที่คนจำง่าย (rank0tech.ac.th) ให้เป็นตัวเลขที่คอมพิวเตอร์ใช้ (203.0.113.10)"
           },
           {
             "id": "q-0-1-c2",
-            "text": "ทำให้อินเทอร์เน็ตเร็วขึ้น",
+            "text": "เก็บสำเนาไฟล์รูปและหน้าเว็บไว้ใกล้ผู้ใช้",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: DNS เหมือนสมุดโทรศัพท์ เปลี่ยนชื่อที่คนจำง่าย (rank0tech.ac.th) ให้เป็นตัวเลขที่คอมพิวเตอร์ใช้ (203.0.113.10)"
           },
           {
             "id": "q-0-1-c3",
-            "text": "ตั้งรหัสผ่านให้เว็บไซต์",
+            "text": "กระจายคำขอผู้ใช้ไปยังเซิร์ฟเวอร์หลายเครื่อง",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: DNS เหมือนสมุดโทรศัพท์ เปลี่ยนชื่อที่คนจำง่าย (rank0tech.ac.th) ให้เป็นตัวเลขที่คอมพิวเตอร์ใช้ (203.0.113.10)"
           }
@@ -1089,7 +1089,7 @@
         },
         {
           "term": "IP Address (RFC 5737 / RFC 1918)",
-          "shortDef": "เลขที่อยู่ของเครื่องบนเครือข่าย เช่น 203.0.113.x สำหรับไอพีสาธารณะจำลอง และ 10.0.1.x สำหรับเครือข่ายภายในมหาลัย",
+          "shortDef": "เลขที่อยู่ของเครื่องบนเครือข่าย เช่น 203.0.113.x และ 198.51.100.x สำหรับไอพีสาธารณะจำลอง (ฝั่งผู้ใช้ 198.51.100.42 คือ Public IP หลังเราเตอร์ NAT) และ 10.0.1.x สำหรับเครือข่ายภายในมหาลัย",
           "example": "203.0.113.10 (Public) / 10.0.1.11 (Private)"
         }
       ],
@@ -1324,25 +1324,25 @@
         "choices": [
           {
             "id": "q-1-1-c0",
-            "text": "เชื่อมต่อไปยังเครื่องที่ไม่ทำงาน ทำให้หน้าเว็บเปิดไม่ขึ้นและ Timeout",
+            "text": "คำขอวิ่งไปเครื่องที่ไม่ทำงาน ทำให้เปิดเว็บไม่ขึ้นและ Timeout",
             "isCorrect": true,
             "feedback": "เมื่อ DNS ตอบไอพีผิดตั้งแต่ด่านแรก เบราว์เซอร์จะส่งคำขอไปผิดเครื่อง ทำให้ติดต่อบริการจริงไม่ได้เลย"
           },
           {
             "id": "q-1-1-c1",
-            "text": "หน้าเว็บเปลี่ยนสีอัตโนมัติเป็นธีมขาวดำ",
+            "text": "เบราว์เซอร์จะเชื่อมต่อสำเร็จแต่ขึ้น 404 Not Found บนหน้าแรกแทน",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: เมื่อ DNS ตอบไอพีผิดตั้งแต่ด่านแรก เบราว์เซอร์จะส่งคำขอไปผิดเครื่อง ทำให้ติดต่อบริการจริงไม่ได้เลย"
           },
           {
             "id": "q-1-1-c2",
-            "text": "DNS จะสุ่มเลือกพอร์ต 8080 มาแก้เอง",
+            "text": "DNS Resolver จะสลับกลับมาใช้ 203.0.113.10 เองภายในหนึ่งวินาที",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: เมื่อ DNS ตอบไอพีผิดตั้งแต่ด่านแรก เบราว์เซอร์จะส่งคำขอไปผิดเครื่อง ทำให้ติดต่อบริการจริงไม่ได้เลย"
           },
           {
             "id": "q-1-1-c3",
-            "text": "ส่งผลเฉพาะหน้า library.rank0tech.ac.th เท่านั้น หน้าแรกยังเข้าได้",
+            "text": "กระทบเฉพาะซับโดเมน library.rank0tech.ac.th ส่วนหน้าแรกยังเปิดได้",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: เมื่อ DNS ตอบไอพีผิดตั้งแต่ด่านแรก เบราว์เซอร์จะส่งคำขอไปผิดเครื่อง ทำให้ติดต่อบริการจริงไม่ได้เลย"
           }
@@ -1634,25 +1634,25 @@
         "choices": [
           {
             "id": "q-2-1-c0",
-            "text": "เบราว์เซอร์ของผู้ใช้พิมพ์ URL ผิดเอง",
+            "text": "ผู้ใช้พิมพ์ชื่อพาธ URL ที่ไม่มีไฟล์อยู่บนเซิร์ฟเวอร์หลัก",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: 502 เกิดระหว่างตัวกลาง (Proxy/Gateway) กับ Upstream Backend ที่ไม่ตอบสนองหรือตอบกลับไม่สมบูรณ์"
           },
           {
             "id": "q-2-1-c1",
-            "text": "รหัสผ่านของผู้ใช้หมดอายุ",
+            "text": "คำขอเข้ามาเกินขีดจำกัด Rate Limit ของระบบป้องกันหน้าด่าน",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: 502 เกิดระหว่างตัวกลาง (Proxy/Gateway) กับ Upstream Backend ที่ไม่ตอบสนองหรือตอบกลับไม่สมบูรณ์"
           },
           {
             "id": "q-2-1-c2",
-            "text": "Reverse Proxy ติดต่อบริการหลังบ้านไม่ได้ เพราะหลังบ้านดับหรือชี้ผิดพอร์ต",
+            "text": "Proxy ติดต่อหลังบ้านไม่ได้เพราะบริการดับหรือชี้ผิดพอร์ต",
             "isCorrect": true,
             "feedback": "502 เกิดระหว่างตัวกลาง (Proxy/Gateway) กับ Upstream Backend ที่ไม่ตอบสนองหรือตอบกลับไม่สมบูรณ์"
           },
           {
             "id": "q-2-1-c3",
-            "text": "DNS Cache ในเครื่องเต็ม",
+            "text": "ใบรับรอง HTTPS/TLS ที่หน้าด่านหมดอายุจนจับมือไม่สำเร็จ",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: 502 เกิดระหว่างตัวกลาง (Proxy/Gateway) กับ Upstream Backend ที่ไม่ตอบสนองหรือตอบกลับไม่สมบูรณ์"
           }
@@ -1959,25 +1959,25 @@
         "choices": [
           {
             "id": "q-3-1-c0",
-            "text": "Forward Proxy ใช้ได้เฉพาะกับ Wi-Fi มือถือ",
+            "text": "Forward Proxy ใช้กรองเฉพาะ Wi-Fi มือถือ ส่วน Reverse Proxy ใช้เฉพาะเครือข่ายแลน",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: จุดยืนต่างกัน: Forward อยู่หน้าผู้ใช้เพื่อคุม/ซ่อนขาออก ส่วน Reverse อยู่หน้าเซิร์ฟเวอร์เพื่อบังและดูแลทราฟฟิกขาเข้า"
           },
           {
             "id": "q-3-1-c1",
-            "text": "Forward Proxy ทำหน้าที่แทนฝั่งผู้ใช้ (Client) ส่วน Reverse Proxy ทำหน้าที่รับหน้าแทนฝั่งเซิร์ฟเวอร์ (Origin)",
+            "text": "Forward Proxy ยืนแทนฝั่งผู้ใช้ ส่วน Reverse Proxy รับหน้าแทนฝั่งเซิร์ฟเวอร์",
             "isCorrect": true,
             "feedback": "จุดยืนต่างกัน: Forward อยู่หน้าผู้ใช้เพื่อคุม/ซ่อนขาออก ส่วน Reverse อยู่หน้าเซิร์ฟเวอร์เพื่อบังและดูแลทราฟฟิกขาเข้า"
           },
           {
             "id": "q-3-1-c2",
-            "text": "Reverse Proxy ไม่สามารถมองเห็น URL Path ได้",
+            "text": "Forward Proxy ทำหน้าที่แจกโหลดเว็บหลังบ้าน ส่วน Reverse Proxy ทำหน้าที่แปลงชื่อ DNS",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: จุดยืนต่างกัน: Forward อยู่หน้าผู้ใช้เพื่อคุม/ซ่อนขาออก ส่วน Reverse อยู่หน้าเซิร์ฟเวอร์เพื่อบังและดูแลทราฟฟิกขาเข้า"
           },
           {
             "id": "q-3-1-c3",
-            "text": "ทั้งสองอย่างทำหน้าที่เหมือนกัน 100%",
+            "text": "Forward Proxy รองรับเฉพาะ HTTP เปลือย ส่วน Reverse Proxy รองรับเฉพาะโปรโตคอล ICMP",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: จุดยืนต่างกัน: Forward อยู่หน้าผู้ใช้เพื่อคุม/ซ่อนขาออก ส่วน Reverse อยู่หน้าเซิร์ฟเวอร์เพื่อบังและดูแลทราฟฟิกขาเข้า"
           }
@@ -2406,25 +2406,25 @@
         "choices": [
           {
             "id": "q-4-1-c0",
-            "text": "เพราะหลังบ้านมองเห็นทุกคำขอมาจากไอพีของ Reverse Proxy (10.0.1.2) ตัวเดียว พอคำขอรวมเกินโควตาจึงแบน Proxy ทั้งระบบ",
+            "text": "หลังบ้านเห็นทุกคำขอมาจากไอพี Proxy (10.0.1.2) ตัวเดียว พอเกินโควตาจึงแบนพร้อมกัน",
             "isCorrect": true,
             "feedback": "เมื่อ Reverse Proxy ไม่ส่งต่อ Header X-Forwarded-For หลังบ้านจะเห็นทุกคำขอเป็นไอพีฝั่งในของ Proxy (10.0.1.2) ตัวเดียว ทำให้สั่งแบนผู้ใช้ทุกคนพร้อมกัน (และต้องตั้ง trusted proxy / real_ip ฝั่งหลังบ้านด้วย วิธีใส่คำสั่งแก้จะได้ลงมือในเคส INC-03)"
           },
           {
             "id": "q-4-1-c1",
-            "text": "เพราะ DNS เปลี่ยน A-Record ของ rank0tech.ac.th ไปชี้ 203.0.113.99 อัตโนมัติ",
+            "text": "DNS เปลี่ยน A-Record ของ rank0tech.ac.th ไปชี้ 203.0.113.99 จนทุกคนโดนบล็อกพร้อมกัน",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: เมื่อ Reverse Proxy ไม่ส่งต่อ Header X-Forwarded-For หลังบ้านจะเห็นทุกคำขอเป็นไอพีฝั่งในของ Proxy (10.0.1.2) ตัวเดียว ทำให้สั่งแบนผู้ใช้ทุกคนพร้อมกัน (และต้องตั้ง trusted proxy / real_ip ฝั่งหลังบ้านด้วย วิธีใส่คำสั่งแก้จะได้ลงมือในเคส INC-03)"
           },
           {
             "id": "q-4-1-c2",
-            "text": "เพราะเปิด Rate Limit แล้วไฟล์หน้าเว็บของ main-web:3000 ถูกลบทิ้ง",
+            "text": "Nginx เปิด Rate Limit แล้วปิดพอร์ต main-web:3000 ทำให้คำขอทุกเส้นทางตีกลับเป็น 429",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: เมื่อ Reverse Proxy ไม่ส่งต่อ Header X-Forwarded-For หลังบ้านจะเห็นทุกคำขอเป็นไอพีฝั่งในของ Proxy (10.0.1.2) ตัวเดียว ทำให้สั่งแบนผู้ใช้ทุกคนพร้อมกัน (และต้องตั้ง trusted proxy / real_ip ฝั่งหลังบ้านด้วย วิธีใส่คำสั่งแก้จะได้ลงมือในเคส INC-03)"
           },
           {
             "id": "q-4-1-c3",
-            "text": "เพราะเบราว์เซอร์ของผู้ใช้สลับไปเชื่อมต่อผ่าน Forward Proxy พร้อมกัน",
+            "text": "เบราว์เซอร์ของผู้ใช้สลับไปใช้ Forward Proxy เดียวกันเองเมื่อตรวจพบว่าไม่มี Header XFF",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: เมื่อ Reverse Proxy ไม่ส่งต่อ Header X-Forwarded-For หลังบ้านจะเห็นทุกคำขอเป็นไอพีฝั่งในของ Proxy (10.0.1.2) ตัวเดียว ทำให้สั่งแบนผู้ใช้ทุกคนพร้อมกัน (และต้องตั้ง trusted proxy / real_ip ฝั่งหลังบ้านด้วย วิธีใส่คำสั่งแก้จะได้ลงมือในเคส INC-03)"
           }
@@ -2748,25 +2748,25 @@
         "choices": [
           {
             "id": "q-5-1-c0",
-            "text": "เว็บจะเร็วขึ้น 3 เท่า",
+            "text": "คลัสเตอร์จะย้ายโหลดทั้งหมดไป web-1 และ web-3 อัตโนมัติโดยไม่มีใครเจอ 502",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: ถ้าไม่มี Health Check ตัว Load Balancer จะไม่รู้ว่า web-2 หยุดทำงาน จึงยังวนส่งคำขอ 1 ใน 3 ไปที่เครื่องนั้น"
           },
           {
             "id": "q-5-1-c1",
-            "text": "Proxy จะยังโยน 1 ใน 3 ของคำขอไปที่ web-2 ที่ดับอยู่ ทำให้ผู้ใช้บางส่วนเจอ Error 502",
+            "text": "Proxy ยังวนส่ง 1 ใน 3 ของคำขอไปที่ web-2 ที่ดับอยู่ จนบางคำขอได้ 502",
             "isCorrect": true,
             "feedback": "ถ้าไม่มี Health Check ตัว Load Balancer จะไม่รู้ว่า web-2 หยุดทำงาน จึงยังวนส่งคำขอ 1 ใน 3 ไปที่เครื่องนั้น"
           },
           {
             "id": "q-5-1-c2",
-            "text": "DNS จะเปลี่ยนชื่อโดเมนเอง",
+            "text": "DNS จะถอด IP ของ web-2 ออกจากระเบียน A-Record เพื่อกันคำขอวิ่งเข้าเครื่องดับ",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: ถ้าไม่มี Health Check ตัว Load Balancer จะไม่รู้ว่า web-2 หยุดทำงาน จึงยังวนส่งคำขอ 1 ใน 3 ไปที่เครื่องนั้น"
           },
           {
             "id": "q-5-1-c3",
-            "text": "Reverse Proxy จะสลับเป็น 10.0.1.99",
+            "text": "Reverse Proxy จะปิดตัวเองตามไปด้วยเพื่อป้องกันการส่งคำขอไปยังพอร์ตที่ปิด",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: ถ้าไม่มี Health Check ตัว Load Balancer จะไม่รู้ว่า web-2 หยุดทำงาน จึงยังวนส่งคำขอ 1 ใน 3 ไปที่เครื่องนั้น"
           }
@@ -3244,25 +3244,25 @@
         "choices": [
           {
             "id": "q-6-1-c0",
-            "text": "เพราะ DNS และช่องทางสาธารณะ 203.0.113.10 ผูกอยู่ที่ Proxy-1 จึงกลายเป็นคอขวดและ SPOF",
+            "text": "ช่องทางสาธารณะ 203.0.113.10 ผูกอยู่กับ Proxy-1 ตัวเดียว จึงเกิด SPOF",
             "isCorrect": true,
             "feedback": "ตราบใดที่จุดเข้าประตูหลักมีเพียงตัวเดียว การดับที่ประตูนั้นทำให้ผู้ใช้งานจากภายนอกข้ามไปหาหลังบ้านไม่ได้เลย"
           },
           {
             "id": "q-6-1-c1",
-            "text": "เพราะ web-1..3 ต้องใช้ Forward Proxy ในการเปิดเครื่อง",
+            "text": "เครื่อง web-1..3 ต้องอาศัย Forward Proxy ในการเปิดพอร์ต 8080 ภายในวงใน",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: ตราบใดที่จุดเข้าประตูหลักมีเพียงตัวเดียว การดับที่ประตูนั้นทำให้ผู้ใช้งานจากภายนอกข้ามไปหาหลังบ้านไม่ได้เลย"
           },
           {
             "id": "q-6-1-c2",
-            "text": "เพราะ X-Forwarded-For ปิดพอร์ต 8080 ของหลังบ้าน",
+            "text": "เมื่อ Proxy-1 ดับ ค่า X-Forwarded-For จะสั่งปิดบริการ web-1..3 ตามไปด้วย",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: ตราบใดที่จุดเข้าประตูหลักมีเพียงตัวเดียว การดับที่ประตูนั้นทำให้ผู้ใช้งานจากภายนอกข้ามไปหาหลังบ้านไม่ได้เลย"
           },
           {
             "id": "q-6-1-c3",
-            "text": "เพราะ Caching ลบไฟล์ HTML ทิ้งทันที",
+            "text": "Edge Cache จะลบไฟล์หน้าเว็บต้นฉบับบน web-1..3 ออกทันทีที่ขาดการเชื่อมต่อ",
             "isCorrect": false,
             "feedback": "ยังไม่ตรงประเด็น: ตราบใดที่จุดเข้าประตูหลักมีเพียงตัวเดียว การดับที่ประตูนั้นทำให้ผู้ใช้งานจากภายนอกข้ามไปหาหลังบ้านไม่ได้เลย"
           }
