@@ -45,6 +45,45 @@
     };
   }
 
+  function isLiveNginxUpstream(val) {
+    return val === "main-web:3000" || val === "library-svc:4000" || val === "register-svc:5000";
+  }
+
+  function evaluateNginxRouteService(hostName, url, actualRoute, expectedRoute, failUptime, failAffected, logPrefix) {
+    if (!isLiveNginxUpstream(actualRoute)) {
+      return {
+        statusCode: 502,
+        statusLabel: "502 Bad Gateway",
+        url: url,
+        uptimePct: failUptime,
+        affectedStudents: failAffected,
+        outcome: "bad_gateway",
+        servedBy: actualRoute,
+        cacheStatus: "NONE",
+        failReason: "Nginx ชี้ " + hostName + " ไปยัง " + actualRoute + " ซึ่งไม่ตอบสนอง (502 Bad Gateway)",
+        logLine: (logPrefix ? logPrefix + " " : "") + "GET " + hostName + " -> 502 Bad Gateway (" + actualRoute + ")",
+        loads: [0, 0, 0]
+      };
+    }
+    if (actualRoute !== expectedRoute) {
+      return {
+        statusCode: 200,
+        statusLabel: "200 OK (ผิดบริการ)",
+        url: url,
+        uptimePct: 74,
+        affectedStudents: 3200,
+        outcome: "mismatch",
+        servedBy: actualRoute,
+        cacheStatus: "PASS",
+        failReason: hostName + " ถูกส่งไปที่ " + actualRoute + " แทน " + expectedRoute,
+        logLine: (logPrefix ? logPrefix + " " : "") + "GET " + hostName + " -> Misrouted to " + actualRoute,
+        mismatchTarget: actualRoute,
+        loads: [2, 0, 0]
+      };
+    }
+    return null;
+  }
+
   function enrichResult(res, target, state, stageId) {
     var out = res || {};
     var inc =
@@ -260,72 +299,21 @@
         };
       }
 
-      if (target.serviceKey === "library") {
-        if (routes.library === "offline-node:9999") {
-          return {
-            statusCode: 502,
-            statusLabel: "502 Bad Gateway",
-            url: url,
-            uptimePct: 60,
-            affectedStudents: 5600,
-            outcome: "bad_gateway",
-            servedBy: "offline-node:9999",
-            cacheStatus: "NONE",
-            failReason: "Nginx ชี้ library.rank0tech.ac.th ไปยัง offline-node:9999 ที่ปิดอยู่",
-            logLine: "GET library.rank0tech.ac.th -> 502 Bad Gateway (offline-node:9999)"
-          };
-        }
-        if (routes.library !== "library-svc:4000") {
-          return {
-            statusCode: 200,
-            statusLabel: "200 OK (ผิดบริการ)",
-            url: url,
-            uptimePct: 74,
-            affectedStudents: 3200,
-            outcome: "mismatch",
-            servedBy: routes.library,
-            cacheStatus: "PASS",
-            failReason: "library.rank0tech.ac.th ถูกส่งไปที่ " + routes.library + " แทนที่จะเป็น library-svc:4000",
-            logLine: "GET library.rank0tech.ac.th -> Misrouted to " + routes.library,
-            mismatchTarget: routes.library
-          };
-        }
-      }
-
-      if (target.serviceKey === "register") {
-        if (routes.register === "offline-node:9999") {
-          return {
-            statusCode: 502,
-            statusLabel: "502 Bad Gateway",
-            url: url,
-            uptimePct: 58,
-            affectedStudents: 6400,
-            outcome: "bad_gateway",
-            servedBy: "offline-node:9999",
-            cacheStatus: "NONE",
-            failReason: "Nginx ชี้ sinfo.rank0tech.ac.th ไปยัง offline-node:9999 จึงพ่น 502 เมื่อผู้ใช้เปิดหน้าลงทะเบียน",
-            logLine: "GET sinfo.rank0tech.ac.th -> 502 Bad Gateway (offline-node:9999)"
-          };
-        }
-        if (routes.register !== "register-svc:5000") {
-          return {
-            statusCode: 200,
-            statusLabel: "200 OK (ผิดบริการ)",
-            url: url,
-            uptimePct: 74,
-            affectedStudents: 3200,
-            outcome: "mismatch",
-            servedBy: routes.register,
-            cacheStatus: "PASS",
-            failReason: "sinfo.rank0tech.ac.th ถูกส่งไปที่ " + routes.register + " แทน register-svc:5000",
-            logLine: "GET sinfo.rank0tech.ac.th -> Misrouted to " + routes.register,
-            mismatchTarget: routes.register
-          };
-        }
-      }
+      var mainRoute = routes.main || "main-web:3000";
+      var libRoute = routes.library || "library-svc:4000";
+      var regRoute = routes.register || "register-svc:5000";
+      var routeErr4 =
+        target.serviceKey === "library"
+          ? evaluateNginxRouteService("library.rank0tech.ac.th", url, libRoute, "library-svc:4000", 60, 5600, "")
+          : target.serviceKey === "register"
+            ? evaluateNginxRouteService("sinfo.rank0tech.ac.th", url, regRoute, "register-svc:5000", 58, 6400, "")
+            : target.serviceKey === "root"
+              ? evaluateNginxRouteService("rank0tech.ac.th", url, mainRoute, "main-web:3000", 48, 8600, "")
+              : null;
+      if (routeErr4) return routeErr4;
 
       var hasAnyBroken =
-        routes.library !== "library-svc:4000" || routes.register !== "register-svc:5000";
+        mainRoute !== "main-web:3000" || libRoute !== "library-svc:4000" || regRoute !== "register-svc:5000";
       return {
         statusCode: 200,
         statusLabel: "200 OK",
@@ -749,74 +737,19 @@
       };
     }
 
-    var routes = inc.routes || { library: "library-svc:4000", register: "register-svc:5000" };
-    if (target.serviceKey === "register") {
-      if (routes.register === "offline-node:9999") {
-        return {
-          statusCode: 502,
-          statusLabel: "502 Bad Gateway",
-          url: url,
-          uptimePct: 58,
-          affectedStudents: 6400,
-          outcome: "bad_gateway",
-          servedBy: "offline-node:9999",
-          cacheStatus: "NONE",
-          failReason: "Nginx ชี้ sinfo.rank0tech.ac.th ไปยัง offline-node:9999 จึงพ่น 502 Bad Gateway",
-          logLine: "Incident GET sinfo.rank0tech.ac.th -> 502 Bad Gateway",
-          loads: [0, 0, 0]
-        };
-      }
-      if (routes.register !== "register-svc:5000") {
-        return {
-          statusCode: 200,
-          statusLabel: "200 OK (ผิดบริการ)",
-          url: url,
-          uptimePct: 74,
-          affectedStudents: 3200,
-          outcome: "mismatch",
-          servedBy: routes.register,
-          cacheStatus: "PASS",
-          failReason: "sinfo.rank0tech.ac.th ถูกส่งไปที่ " + routes.register + " แทน register-svc:5000",
-          logLine: "Incident GET sinfo.rank0tech.ac.th -> Misrouted to " + routes.register,
-          mismatchTarget: routes.register,
-          loads: [2, 0, 0]
-        };
-      }
-    }
-
-    if (target.serviceKey === "library") {
-      if (routes.library === "offline-node:9999") {
-        return {
-          statusCode: 502,
-          statusLabel: "502 Bad Gateway",
-          url: url,
-          uptimePct: 60,
-          affectedStudents: 5800,
-          outcome: "bad_gateway",
-          servedBy: "offline-node:9999",
-          cacheStatus: "NONE",
-          failReason: "Nginx ชี้ library.rank0tech.ac.th ไปยัง offline-node:9999 จึงพ่น 502 Bad Gateway",
-          logLine: "Incident GET library.rank0tech.ac.th -> 502 Bad Gateway",
-          loads: [0, 0, 0]
-        };
-      }
-      if (routes.library !== "library-svc:4000") {
-        return {
-          statusCode: 200,
-          statusLabel: "200 OK (ผิดบริการ)",
-          url: url,
-          uptimePct: 74,
-          affectedStudents: 3200,
-          outcome: "mismatch",
-          servedBy: routes.library,
-          cacheStatus: "PASS",
-          failReason: "library.rank0tech.ac.th ถูกส่งไปที่ " + routes.library + " แทน library-svc:4000",
-          logLine: "Incident GET library.rank0tech.ac.th -> Misrouted to " + routes.library,
-          mismatchTarget: routes.library,
-          loads: [2, 0, 0]
-        };
-      }
-    }
+    var routes = inc.routes || { main: "main-web:3000", library: "library-svc:4000", register: "register-svc:5000" };
+    var incMainRoute = routes.main || "main-web:3000";
+    var incLibRoute = routes.library || "library-svc:4000";
+    var incRegRoute = routes.register || "register-svc:5000";
+    var incRouteErr =
+      target.serviceKey === "register"
+        ? evaluateNginxRouteService("sinfo.rank0tech.ac.th", url, incRegRoute, "register-svc:5000", 58, 6400, "Incident")
+        : target.serviceKey === "library"
+          ? evaluateNginxRouteService("library.rank0tech.ac.th", url, incLibRoute, "library-svc:4000", 60, 5800, "Incident")
+          : target.serviceKey === "root" && inc.routes && inc.routes.main
+            ? evaluateNginxRouteService("rank0tech.ac.th", url, incMainRoute, "main-web:3000", 48, 8600, "Incident")
+            : null;
+    if (incRouteErr) return incRouteErr;
 
     if (target.serviceKey === "api" && !inc.wafEnabled) {
       return {

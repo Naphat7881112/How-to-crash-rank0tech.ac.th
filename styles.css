@@ -4826,6 +4826,134 @@ line.is-xray-active {
   z-index: 4;
 }
 
+/* Stage 4 Interactive Nginx Probe & Quick Sabotage Bar */
+.s4-probe-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.s4-probe-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-ctrl);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease), box-shadow 120ms var(--ease), border-color 120ms var(--ease);
+}
+
+.s4-probe-btn:hover {
+  background: var(--elevated);
+}
+
+.s4-probe-btn.is-selected {
+  box-shadow: var(--shadow-sm);
+  border-color: var(--cobalt);
+  background: var(--cobalt-soft);
+}
+
+.s4-probe-btn.is-err.is-selected {
+  border-color: var(--vermilion);
+  background: #fdecec;
+}
+
+.s4-probe-host {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--ink);
+  word-break: break-all;
+}
+
+.s4-probe-target {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-3);
+  word-break: break-all;
+}
+
+.s4-probe-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: var(--radius-tag);
+  border: 1.5px solid var(--ink);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.s4-probe-btn.is-err .s4-probe-badge {
+  background: var(--vermilion);
+  color: #ffffff;
+}
+
+.s4-probe-btn.is-warn .s4-probe-badge {
+  background: var(--ochre-soft);
+  color: #7c4a00;
+}
+
+.s4-quick-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1.5px dashed var(--ink);
+  border-radius: var(--radius-ctrl);
+  background: var(--elevated);
+}
+
+.s4-quick-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+.s4-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.s4-syntax-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.s4-syntax-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: var(--radius-tag);
+  border: 1.5px solid var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.s4-syntax-pill.is-ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.s4-syntax-pill.is-err {
+  background: #fdecec;
+  color: var(--vermilion);
+}
+
 @media (max-width: 1024px) {
   .crisis-split {
     grid-template-columns: 1fr;
@@ -4833,6 +4961,7 @@ line.is-xray-active {
 }
 
 @media (max-width: 720px) {
+  .s4-probe-grid,
   .metrics-grid,
   .xray-fields-grid,
   .crisis-guide-steps,

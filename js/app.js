@@ -189,12 +189,65 @@
   }
 
   var VALID_NGINX_UPSTREAMS = ["main-web:3000", "library-svc:4000", "register-svc:5000", "offline-node:9999"];
+  var LIVE_NGINX_UPSTREAMS = ["main-web:3000", "library-svc:4000", "register-svc:5000"];
 
-  function buildSubdomainNginxConf(libUpstream, regUpstream) {
+  function normalizeKnownUpstream(target) {
+    var val = String(target || "").trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "").toLowerCase();
+    if (val === "10.0.1.11:3000") return "main-web:3000";
+    if (val === "10.0.1.12:4000") return "library-svc:4000";
+    if (val === "10.0.1.13:5000") return "register-svc:5000";
+    return val;
+  }
+
+  function isLiveNginxUpstream(target) {
+    return LIVE_NGINX_UPSTREAMS.indexOf(normalizeKnownUpstream(target)) !== -1;
+  }
+
+  function shortBrokenTarget(targetStr) {
+    var s = String(targetStr || "offline-node:9999");
+    return s.length > 20 ? s.slice(0, 17) + "..." : s;
+  }
+
+  function validateNginxUpstreamTarget(rawVal) {
+    var cleaned = String(rawVal || "").trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "").toLowerCase();
+    if (!cleaned || /\s/.test(cleaned)) {
+      return { error: "รูปแบบปลายทางใน proxy_pass ไม่ถูกต้อง" };
+    }
+    var colonCount = (cleaned.match(/:/g) || []).length;
+    if (colonCount > 1) {
+      return { error: "รูปแบบโฮสต์หรือพอร์ต '" + cleaned + "' ไม่ถูกต้อง" };
+    }
+    var host = cleaned;
+    var colonIdx = cleaned.lastIndexOf(":");
+    if (colonIdx !== -1) {
+      host = cleaned.slice(0, colonIdx);
+      var portStr = cleaned.slice(colonIdx + 1);
+      if (!/^\d{1,5}$/.test(portStr)) {
+        return { error: "เลขพอร์ตใน proxy_pass ไม่ถูกต้อง ('" + portStr + "')" };
+      }
+      var portNum = parseInt(portStr, 10);
+      if (portNum < 1 || portNum > 65535) {
+        return { error: "เลขพอร์ตต้องอยู่ระหว่าง 1 ถึง 65535" };
+      }
+    }
+    if (!host) {
+      return { error: "ไม่พบชื่อโฮสต์หรือไอพีในคำสั่ง proxy_pass" };
+    }
+    if (/^[\d.]+$/.test(host)) {
+      if (!isValidIpv4(host)) {
+        return { error: "รูปแบบ IPv4 '" + host + "' ไม่ถูกต้อง (ต้องเป็นเลข 0-255 ครบ 4 ชุด)" };
+      }
+    } else if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/.test(host)) {
+      return { error: "รูปแบบโฮสต์ '" + host + "' ไม่ถูกต้อง" };
+    }
+    return { upstream: normalizeKnownUpstream(cleaned) };
+  }
+
+  function buildSubdomainNginxConf(libUpstream, regUpstream, mainUpstream) {
     return [
       "server {",
       "  server_name rank0tech.ac.th;",
-      "  location / { proxy_pass http://main-web:3000; }",
+      "  location / { proxy_pass http://" + (mainUpstream || "main-web:3000") + "; }",
       "}",
       "",
       "server {",
@@ -207,6 +260,56 @@
       "  location / { proxy_pass http://" + (regUpstream || "offline-node:9999") + "; }",
       "}"
     ].join("\n");
+  }
+
+  function replaceProxyPassForHost(confText, hostName, newTarget) {
+    var text = String(confText || "");
+    var depth = 0;
+    var captureStart = -1;
+    var inComment = false;
+    var hostEsc = String(hostName || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    var snRe = new RegExp("server_name\\s+[^;\\n}]*\\b" + hostEsc + "\\b[^;\\n}]*;", "i");
+
+    for (var i = 0; i < text.length; i++) {
+      var ch = text.charAt(i);
+      if (ch === "\n") {
+        inComment = false;
+        continue;
+      }
+      if (inComment) continue;
+      if (ch === "#") {
+        inComment = true;
+        continue;
+      }
+      if (ch === "{") {
+        if (depth === 0) {
+          var prefix = text.slice(Math.max(0, i - 24), i);
+          if (/(?:^|[\s;}])server\s*$/i.test(prefix)) {
+            captureStart = i + 1;
+          }
+        }
+        depth += 1;
+      } else if (ch === "}") {
+        depth -= 1;
+        if (depth === 0 && captureStart !== -1) {
+          var body = text.slice(captureStart, i);
+          if (snRe.test(body) && /(\bproxy_pass\s+)[^;\n}]+(\s*;)/i.test(body)) {
+            var replacedBody = body.replace(/(\bproxy_pass\s+)[^;\n}]+(\s*;)/i, "$1http://" + newTarget + "$2");
+            return text.slice(0, captureStart) + replacedBody + text.slice(i);
+          }
+          captureStart = -1;
+        }
+      }
+    }
+
+    var parsed = parseNginxConfig(text);
+    var mainVal = !parsed.error ? parsed.main : "main-web:3000";
+    var libVal = !parsed.error ? parsed.library : "library-svc:4000";
+    var regVal = !parsed.error ? parsed.register : "register-svc:5000";
+    if (hostName === "rank0tech.ac.th") mainVal = newTarget;
+    else if (hostName === "library.rank0tech.ac.th") libVal = newTarget;
+    else regVal = newTarget;
+    return buildSubdomainNginxConf(libVal, regVal, mainVal);
   }
 
   var DEFAULT_NGINX_CONF = buildSubdomainNginxConf("library-svc:4000", "register-svc:5000");
@@ -606,18 +709,11 @@
     if (!withSemi) {
       return { error: "ลืมใส่เครื่องหมาย ; ปิดท้ายคำสั่ง proxy_pass ใน location " + locPath };
     }
-    var target = withSemi[1].trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "").toLowerCase();
-    if (VALID_NGINX_UPSTREAMS.indexOf(target) === -1) {
-      return {
-        error:
-          "ไม่รู้จักปลายทาง '" +
-          target +
-          "' ใน location " +
-          locPath +
-          " (ระบุ main-web:3000, library-svc:4000, register-svc:5000 หรือ offline-node:9999)"
-      };
+    var checked = validateNginxUpstreamTarget(withSemi[1]);
+    if (checked.error) {
+      return { error: checked.error + " ใน location " + locPath };
     }
-    return { upstream: target };
+    return { upstream: checked.upstream };
   }
 
   function extractServerBlocks(rawText) {
@@ -697,11 +793,8 @@
       }
     }
 
-    if (hostMap["rank0tech.ac.th"] !== "main-web:3000") {
-      return { error: "server_name rank0tech.ac.th ต้องชี้ไป main-web:3000 ตามเดิม" };
-    }
-
     return {
+      main: hostMap["rank0tech.ac.th"],
       library: hostMap["library.rank0tech.ac.th"],
       register: hostMap["sinfo.rank0tech.ac.th"]
     };
@@ -732,7 +825,7 @@
     if (hasMultiHost) {
       var routeRes = parseNginxConfig(text);
       if (routeRes.error) return routeRes;
-      out.routes = { library: routeRes.library, register: routeRes.register };
+      out.routes = { main: routeRes.main, library: routeRes.library, register: routeRes.register };
     }
     if (/proxy_set_header\s+x-forwarded-for\b/i.test(text)) {
       if (/proxy_set_header\s+x-forwarded-for\s+(\$proxy_add_x_forwarded_for|\$remote_addr)\s*;/i.test(text)) {
@@ -839,9 +932,11 @@
     }
     if (key === "s4") {
       return {
-        draftRoutes: { library: "library-svc:4000", register: "register-svc:5000" },
-        appliedRoutes: { library: "library-svc:4000", register: "register-svc:5000" },
-        configText: buildSubdomainNginxConf("library-svc:4000", "register-svc:5000"),
+        selectedHost: "sinfo.rank0tech.ac.th",
+        lastInjectedIp: "",
+        draftRoutes: { main: "main-web:3000", library: "library-svc:4000", register: "register-svc:5000" },
+        appliedRoutes: { main: "main-web:3000", library: "library-svc:4000", register: "register-svc:5000" },
+        configText: buildSubdomainNginxConf("library-svc:4000", "register-svc:5000", "main-web:3000"),
         rateLimitEnabled: false,
         xffEnabled: false,
         lastTestedSelfBan: false,
@@ -996,6 +1091,7 @@
       if (incState.dnsIp !== "203.0.113.10") missing.push("แก้ DNS A-Record กลับเป็น 203.0.113.10");
     } else if (incDef.id === "inc-2") {
       var r2 = incState.routes || {};
+      if (r2.main && r2.main !== "main-web:3000") missing.push("แก้ server_name rank0tech.ac.th ให้ชี้ main-web:3000");
       if (r2.library !== "library-svc:4000") missing.push("แก้ server_name library.rank0tech.ac.th ให้ชี้ library-svc:4000");
       if (r2.register !== "register-svc:5000") missing.push("แก้ server_name sinfo.rank0tech.ac.th ให้ชี้ register-svc:5000");
     } else if (incDef.id === "inc-3") {
@@ -1712,7 +1808,7 @@
       return {
         idPrefix: "s0",
         nodes: [
-          { id: "client", x: 108, y: 192, label: "เบราว์เซอร์", sub: "198.51.100.42", status: "ok" },
+          { id: "client", x: 108, y: 192, label: "เบราว์เซอร์", sub: "rank0tech.ac.th", status: "ok" },
           { id: "dns", x: 375, y: 80, label: "DNS Resolver", sub: "198.51.100.53", status: "dns" },
           { id: "server", x: 642, y: 192, label: "เซิร์ฟเวอร์เว็บ", sub: "203.0.113.10:443", status: "accent" }
         ],
@@ -2023,14 +2119,28 @@
       }
 
       function targetIdFor(svcStr) {
-        if (svcStr === "main-web:3000") return "main-web";
-        if (svcStr === "library-svc:4000") return "library-svc";
-        if (svcStr === "register-svc:5000") return "register-svc";
+        var norm = normalizeKnownUpstream(svcStr);
+        if (norm === "main-web:3000") return "main-web";
+        if (norm === "library-svc:4000") return "library-svc";
+        if (norm === "register-svc:5000") return "register-svc";
         return "offline-node";
       }
 
-      var libNode = targetIdFor(routes.library);
-      var regNode = targetIdFor(routes.register);
+      var mainVal = routes.main || "main-web:3000";
+      var libVal = routes.library || "library-svc:4000";
+      var regVal = routes.register || "register-svc:5000";
+      var mainNode = targetIdFor(mainVal);
+      var libNode = targetIdFor(libVal);
+      var regNode = targetIdFor(regVal);
+      var brokenTargets = [mainVal, libVal, regVal].filter(function (v) {
+        return !isLiveNginxUpstream(v);
+      });
+      var hasCustomBroken = brokenTargets.some(function (v) {
+        return normalizeKnownUpstream(v) !== "offline-node:9999";
+      });
+      var offLabel = hasCustomBroken ? "ปลายทางไม่ตอบ (502)" : "offline-node";
+      var offSub = hasCustomBroken ? shortBrokenTarget(brokenTargets[0]) + " (502)" : "10.0.1.99:9999 (ปิดพอร์ต)";
+      var hasAnyBroken4 = brokenTargets.length > 0;
 
       return {
         idPrefix: "s4",
@@ -2042,12 +2152,19 @@
             y: 180,
             label: "Proxy-1 (Nginx)",
             sub: "นอก .10 · ใน 10.0.1.2",
-            status: "accent"
+            status: hasAnyBroken4 ? "warn" : "accent"
           },
-          { id: "main-web", x: 652, y: 56, label: "main-web", sub: "10.0.1.11:3000", status: "ok" },
+          {
+            id: "main-web",
+            x: 644,
+            y: 56,
+            label: "main-web",
+            sub: mainNode === "main-web" ? "10.0.1.11:3000" : "10.0.1.11:3000 (ไม่มีทราฟฟิก)",
+            status: mainNode === "main-web" ? "ok" : "idle"
+          },
           {
             id: "library-svc",
-            x: 652,
+            x: 644,
             y: 138,
             label: "library-svc",
             sub: libNode === "library-svc" ? "10.0.1.12:4000" : "10.0.1.12:4000 (ไม่มีทราฟฟิก)",
@@ -2055,7 +2172,7 @@
           },
           {
             id: "register-svc",
-            x: 652,
+            x: 644,
             y: 222,
             label: "register-svc",
             sub: regNode === "register-svc" ? "10.0.1.13:5000" : "10.0.1.13:5000 (ไม่มีทราฟฟิก)",
@@ -2063,11 +2180,11 @@
           },
           {
             id: "offline-node",
-            x: 652,
+            x: 644,
             y: 306,
-            label: "offline-node",
-            sub: "10.0.1.99:9999 (ปิดพอร์ต)",
-            status: libNode === "offline-node" || regNode === "offline-node" ? "error" : "idle"
+            label: offLabel,
+            sub: offSub,
+            status: hasAnyBroken4 ? "error" : "idle"
           }
         ],
         edges: [
@@ -2081,7 +2198,14 @@
             reverseStatus: "ok",
             bidirectional: true
           },
-          { from: "proxy-1", to: "main-web", label: "@ (main)", status: "ok", bidirectional: true },
+          {
+            from: "proxy-1",
+            to: mainNode,
+            label: "@ (main)",
+            status: mainNode === "main-web" ? "ok" : mainNode === "offline-node" ? "error" : "warn",
+            dashed: mainNode === "offline-node",
+            bidirectional: mainNode !== "offline-node"
+          },
           {
             from: "proxy-1",
             to: libNode,
@@ -2497,15 +2621,29 @@
 
     if (incDef.layout === "routing") {
       var revealed = !!(disc.http || disc.logs || inc.lastConfigMsg);
-      var routes = inc.routes || { library: "library-svc:4000", register: "register-svc:5000" };
+      var routes = inc.routes || { main: "main-web:3000", library: "library-svc:4000", register: "register-svc:5000" };
       function targetIdInc(svcStr) {
-        if (svcStr === "main-web:3000") return "main-web";
-        if (svcStr === "library-svc:4000") return "library-svc";
-        if (svcStr === "register-svc:5000") return "register-svc";
+        var norm = normalizeKnownUpstream(svcStr);
+        if (norm === "main-web:3000") return "main-web";
+        if (norm === "library-svc:4000") return "library-svc";
+        if (norm === "register-svc:5000") return "register-svc";
         return "offline-node";
       }
-      var libNode = targetIdInc(routes.library);
-      var regNode = targetIdInc(routes.register);
+      var incMainVal = routes.main || "main-web:3000";
+      var incLibVal = routes.library || "library-svc:4000";
+      var incRegVal = routes.register || "register-svc:5000";
+      var mainNodeInc = targetIdInc(incMainVal);
+      var libNode = targetIdInc(incLibVal);
+      var regNode = targetIdInc(incRegVal);
+      var incBroken = [incMainVal, incLibVal, incRegVal].filter(function (v) {
+        return !isLiveNginxUpstream(v);
+      });
+      var incCustomBroken = incBroken.some(function (v) {
+        return normalizeKnownUpstream(v) !== "offline-node:9999";
+      });
+      var incOffLabel = incCustomBroken ? "ปลายทางไม่ตอบ (502)" : "offline-node";
+      var incOffSub = incCustomBroken ? shortBrokenTarget(incBroken[0]) + " (502)" : "10.0.1.99:9999 (ปิด)";
+      var hasIncBroken = incBroken.length > 0;
       return {
         idPrefix: "inc",
         nodes: [
@@ -2516,12 +2654,19 @@
             y: 180,
             label: "Nginx Virtual Host",
             sub: revealed ? "203.0.113.10 · server_name" : "ตรวจ Virtual Host",
-            status: revealed && (libNode !== "library-svc" || regNode !== "register-svc") ? "warn" : "accent"
+            status: revealed && (mainNodeInc !== "main-web" || libNode !== "library-svc" || regNode !== "register-svc") ? "warn" : "accent"
           },
-          { id: "main-web", x: 656, y: 56, label: "main-web", sub: "10.0.1.11:3000", status: "ok" },
+          {
+            id: "main-web",
+            x: 644,
+            y: 56,
+            label: "main-web",
+            sub: "10.0.1.11:3000",
+            status: revealed ? (mainNodeInc === "main-web" ? "ok" : "warn") : "ok"
+          },
           {
             id: "library-svc",
-            x: 656,
+            x: 644,
             y: 138,
             label: "library-svc",
             sub: "10.0.1.12:4000",
@@ -2529,7 +2674,7 @@
           },
           {
             id: "register-svc",
-            x: 656,
+            x: 644,
             y: 222,
             label: "register-svc",
             sub: "10.0.1.13:5000",
@@ -2537,16 +2682,23 @@
           },
           {
             id: "offline-node",
-            x: 656,
+            x: 644,
             y: 306,
-            label: "offline-node",
-            sub: "10.0.1.99:9999 (ปิด)",
-            status: revealed && (libNode === "offline-node" || regNode === "offline-node") ? "error" : "idle"
+            label: incOffLabel,
+            sub: incOffSub,
+            status: revealed && hasIncBroken ? "error" : "idle"
           }
         ],
         edges: [
           { from: "client", to: "proxy-1", label: "HTTPS", reverseLabel: "Reply", stepNum: 1, status: "accent", reverseStatus: "ok", bidirectional: true },
-          { from: "proxy-1", to: "main-web", label: "@ (main)", status: "ok", bidirectional: true },
+          {
+            from: "proxy-1",
+            to: mainNodeInc,
+            label: "@ (main)",
+            status: revealed ? (mainNodeInc === "main-web" ? "ok" : mainNodeInc === "offline-node" ? "error" : "warn") : "ok",
+            dashed: mainNodeInc === "offline-node",
+            bidirectional: mainNodeInc !== "offline-node"
+          },
           {
             from: "proxy-1",
             to: libNode,
@@ -2949,15 +3101,17 @@
       var inc = incDef && state.incidentStates ? state.incidentStates[incDef.id] : null;
       if (!incDef || !inc) return [{ path: ["client", "dns"], color: "accent", rateMs: 2200 }, { path: ["client", "proxy-1"], color: "ok", rateMs: 900 }];
       if (incDef.layout === "routing") {
-        var rInc = inc.routes || { library: "library-svc:4000", register: "register-svc:5000" };
+        var rInc = inc.routes || { main: "main-web:3000", library: "library-svc:4000", register: "register-svc:5000" };
         var toIdInc = function (v) {
-          return v === "main-web:3000" ? "main-web" : v === "library-svc:4000" ? "library-svc" : v === "register-svc:5000" ? "register-svc" : "offline-node";
+          var nv = normalizeKnownUpstream(v);
+          return nv === "main-web:3000" ? "main-web" : nv === "library-svc:4000" ? "library-svc" : nv === "register-svc:5000" ? "register-svc" : "offline-node";
         };
+        var mDest = toIdInc(rInc.main || "main-web:3000");
         var lDest = toIdInc(rInc.library);
         var gDest = toIdInc(rInc.register);
         return [
-          { path: ["client", "proxy-1", "main-web"], color: "ok", rateMs: 1100 },
-          { path: ["client", "proxy-1", lDest], color: lDest === "library-svc" ? "ok" : "warn", rateMs: 1320, bounceAtEnd: lDest === "offline-node" },
+          { path: ["client", "proxy-1", mDest], color: mDest === "main-web" ? "ok" : mDest === "offline-node" ? "error" : "warn", rateMs: 1100, bounceAtEnd: mDest === "offline-node" },
+          { path: ["client", "proxy-1", lDest], color: lDest === "library-svc" ? "ok" : lDest === "offline-node" ? "error" : "warn", rateMs: 1320, bounceAtEnd: lDest === "offline-node" },
           { path: ["client", "proxy-1", gDest], color: gDest === "register-svc" ? "ok" : gDest === "offline-node" ? "error" : "warn", rateMs: 1180, bounceAtEnd: gDest === "offline-node" }
         ];
       }
@@ -3064,15 +3218,17 @@
               { path: ["bot", "proxy-1"], color: "warn", rateMs: 1450, bounceAtEnd: true }
             ];
       }
-      var routes = s4.appliedRoutes || { library: "library-svc:4000", register: "offline-node:9999" };
+      var routes = s4.appliedRoutes || { main: "main-web:3000", library: "library-svc:4000", register: "offline-node:9999" };
       var toId = function (v) {
-        return v === "main-web:3000" ? "main-web" : v === "library-svc:4000" ? "library-svc" : v === "register-svc:5000" ? "register-svc" : "offline-node";
+        var nv = normalizeKnownUpstream(v);
+        return nv === "main-web:3000" ? "main-web" : nv === "library-svc:4000" ? "library-svc" : nv === "register-svc:5000" ? "register-svc" : "offline-node";
       };
+      var mainDest = toId(routes.main || "main-web:3000");
       var libDest = toId(routes.library);
       var regDest = toId(routes.register);
       return [
-        { path: ["client", "proxy-1", "main-web"], color: "ok", rateMs: 1150 },
-        { path: ["client", "proxy-1", libDest], color: libDest === "library-svc" ? "ok" : "warn", rateMs: 1350, bounceAtEnd: libDest === "offline-node" },
+        { path: ["client", "proxy-1", mainDest], color: mainDest === "main-web" ? "ok" : mainDest === "offline-node" ? "error" : "warn", rateMs: 1150, bounceAtEnd: mainDest === "offline-node" },
+        { path: ["client", "proxy-1", libDest], color: libDest === "library-svc" ? "ok" : libDest === "offline-node" ? "error" : "warn", rateMs: 1350, bounceAtEnd: libDest === "offline-node" },
         { path: ["client", "proxy-1", regDest], color: regDest === "register-svc" ? "ok" : regDest === "offline-node" ? "error" : "warn", rateMs: 1200, bounceAtEnd: regDest === "offline-node" }
       ];
     }
@@ -5321,35 +5477,165 @@
     var done4 = (state.stageProgress[stage.id] && state.stageProgress[stage.id].objectives) || {};
 
     if (sub.id === "nginx") {
+      var routes4 = s4.appliedRoutes || { main: "main-web:3000", library: "library-svc:4000", register: "register-svc:5000" };
+      var selectedHost = s4.selectedHost || "sinfo.rank0tech.ac.th";
+      var probeDefs = [
+        { host: "rank0tech.ac.th", routeVal: routes4.main || "main-web:3000", expected: "main-web:3000" },
+        { host: "library.rank0tech.ac.th", routeVal: routes4.library || "library-svc:4000", expected: "library-svc:4000" },
+        { host: "sinfo.rank0tech.ac.th", routeVal: routes4.register || "register-svc:5000", expected: "register-svc:5000" }
+      ];
+      var probeHtml = probeDefs
+        .map(function (p) {
+          var live = isLiveNginxUpstream(p.routeVal);
+          var stateCls = !live ? "is-err" : p.routeVal !== p.expected ? "is-warn" : "is-ok";
+          var statusText = !live ? "502" : p.routeVal !== p.expected ? "ผิดหน้า" : "200 OK";
+          var selCls = selectedHost === p.host ? " is-selected" : "";
+          return (
+            '<button type="button" class="s4-probe-btn ' + stateCls + selCls + '" data-s4-probe="' + escapeHtml(p.host) + '">' +
+            '<span class="s4-probe-host">' + escapeHtml(p.host) + "</span>" +
+            '<span class="s4-probe-target">-&gt; ' + escapeHtml(p.routeVal) + "</span>" +
+            '<span class="s4-probe-badge">' + escapeHtml(statusText) + "</span>" +
+            "</button>"
+          );
+        })
+        .join("");
+
+      var curConfText = typeof s4.configText === "string"
+        ? s4.configText
+        : buildSubdomainNginxConf("library-svc:4000", "register-svc:5000", "main-web:3000");
+
       var card = document.createElement("div");
       card.className = "ctrl-card";
       card.innerHTML =
-        '<div class="ctrl-row"><span class="ctrl-label">จับคู่ Virtual Host (<code>server_name</code>): <code>rank0tech.ac.th -> main-web:3000</code> · <code>library.rank0tech.ac.th -> library-svc:4000</code> · <code>sinfo.rank0tech.ac.th -> register-svc:5000</code> · <code>offline-node:9999</code></span></div>' +
+        '<div class="ctrl-row"><span class="ctrl-label">เลือกซับโดเมนเพื่อยิงทดสอบหรือแก้ปลายทาง:</span></div>' +
+        '<div class="s4-probe-grid">' + probeHtml + "</div>" +
+        '<div class="s4-quick-bar">' +
+        '<span class="s4-quick-label">ใส่ปลายทางพังด่วนเข้า <code>' + escapeHtml(selectedHost) + "</code>:</span>" +
+        '<div class="s4-quick-chips">' +
+        '<button type="button" class="btn btn-xs btn-danger" data-s4-inject="random-ip">สุ่ม IP พัง (10.10.10.x)</button>' +
+        '<button type="button" class="btn btn-xs btn-danger" data-s4-inject="offline-node">offline-node:9999</button>' +
+        '<button type="button" class="btn btn-xs btn-secondary" data-s4-inject="wrong-port">ผิดพอร์ต (:9999)</button>' +
+        '<button type="button" class="btn btn-xs btn-ghost" data-s4-inject="swap-svc">สลับบริการผิดหน้า</button>' +
+        "</div></div>" +
+        '<div class="s4-syntax-bar">' +
         '<label class="ctrl-label" for="s4-nginx-editor">แก้ไขไฟล์ <code>/etc/nginx/conf.d/rank0tech.conf</code>:</label>' +
+        '<span id="s4-syntax-pill" class="s4-syntax-pill is-ok">nginx -t: syntax ok</span>' +
+        "</div>" +
         '<textarea id="s4-nginx-editor" class="code-editor" rows="16" spellcheck="false" aria-label="แก้ไขไฟล์ nginx.conf"></textarea>' +
         '<div class="ctrl-row">' +
-        '<button type="button" class="btn btn-primary btn-sm" id="s4-reload">Reload Nginx &amp; ทดสอบ Routing</button>' +
+        '<button type="button" class="btn btn-primary btn-sm" id="s4-reload">Reload Nginx &amp; ยิงทดสอบ</button>' +
+        '<button type="button" class="btn btn-secondary btn-xs" id="s4-test-conf">ตรวจ Syntax (nginx -t)</button>' +
         '<button type="button" class="btn btn-ghost btn-xs" id="s4-reset-ok">คืนค่าปกติ (200 OK)</button>' +
         "</div>";
       body.appendChild(card);
 
       var editorEl = card.querySelector("#s4-nginx-editor");
-      editorEl.value = typeof s4.configText === "string" ? s4.configText : buildSubdomainNginxConf("library-svc:4000", "register-svc:5000");
+      var syntaxPill = card.querySelector("#s4-syntax-pill");
+      editorEl.value = curConfText;
+
+      function updateSyntaxBadge(rawVal) {
+        if (!syntaxPill) return;
+        var res = parseNginxConfig(rawVal);
+        if (res.error) {
+          syntaxPill.className = "s4-syntax-pill is-err";
+          syntaxPill.textContent = "nginx -t: " + res.error;
+        } else {
+          syntaxPill.className = "s4-syntax-pill is-ok";
+          syntaxPill.textContent = "nginx -t: syntax ok";
+        }
+      }
+
+      updateSyntaxBadge(editorEl.value);
+
       editorEl.addEventListener("input", function () {
         s4.configText = editorEl.value;
         s4.lastReloadError = false;
+        updateSyntaxBadge(s4.configText);
         saveState();
       });
 
+      card.querySelectorAll("[data-s4-probe]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var hostPicked = btn.getAttribute("data-s4-probe") || "sinfo.rank0tech.ac.th";
+          s4.selectedHost = hostPicked;
+          state.browserHost = hostPicked;
+          state.browserPath = "/";
+          var probeEval = BROWSER.evaluate(state);
+          pushNetworkTrace(probeEval, "probe");
+          if (probeEval.statusCode === 200 && probeEval.outcome !== "mismatch") {
+            SOUND.playPacket();
+          } else {
+            SOUND.playCrash();
+          }
+          saveState();
+          renderStagePage();
+          refreshVisualMonitors();
+          var destMap = hostPicked === "library.rank0tech.ac.th" ? routes4.library : hostPicked === "sinfo.rank0tech.ac.th" ? routes4.register : (routes4.main || "main-web:3000");
+          var normDest = normalizeKnownUpstream(destMap);
+          var destId = normDest === "main-web:3000" ? "main-web" : normDest === "library-svc:4000" ? "library-svc" : normDest === "register-svc:5000" ? "register-svc" : "offline-node";
+          TOPO.animatePacket(
+            byId("topology-svg"),
+            buildTopologyModelForCurrent(),
+            ["client", "proxy-1", destId],
+            destId === "offline-node" ? "error" : probeEval.outcome === "mismatch" ? "warn" : "ok",
+            byId("topology-caption"),
+            "GET " + hostPicked + " -> " + destMap
+          );
+        });
+      });
+
+      card.querySelectorAll("[data-s4-inject]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var kind = btn.getAttribute("data-s4-inject");
+          var targetHost = s4.selectedHost || "sinfo.rank0tech.ac.th";
+          var injected = "offline-node:9999";
+          if (kind === "random-ip") {
+            var oct = 2 + Math.floor(Math.random() * 254);
+            var candidate = "10.10.10." + oct;
+            if (candidate === s4.lastInjectedIp) {
+              candidate = "10.10.10." + (oct >= 255 ? 2 : oct + 1);
+            }
+            s4.lastInjectedIp = candidate;
+            injected = candidate;
+          } else if (kind === "wrong-port") {
+            injected = targetHost === "library.rank0tech.ac.th" ? "library-svc:9999" : targetHost === "rank0tech.ac.th" ? "main-web:9999" : "register-svc:9999";
+          } else if (kind === "swap-svc") {
+            injected = targetHost === "library.rank0tech.ac.th" ? "register-svc:5000" : "library-svc:4000";
+          }
+          s4.configText = replaceProxyPassForHost(s4.configText, targetHost, injected);
+          s4.lastReloadError = false;
+          s4.lastReloadMsg = "แทรก proxy_pass http://" + injected + "; ในบล็อก " + targetHost + " แล้ว กด 'Reload Nginx & ยิงทดสอบ' เพื่อจำลองผล";
+          SOUND.playClick();
+          saveState();
+          renderStagePage();
+        });
+      });
+
+      card.querySelector("#s4-test-conf").addEventListener("click", function () {
+        var checkRes = parseNginxConfig(s4.configText);
+        if (checkRes.error) {
+          s4.lastReloadError = true;
+          s4.lastReloadMsg = "nginx -t พบข้อผิดพลาด: " + checkRes.error;
+          SOUND.playQuizWrong();
+        } else {
+          s4.lastReloadError = false;
+          s4.lastReloadMsg = "nginx -t: syntax ok พร้อมกด Reload Nginx & ยิงทดสอบ";
+          SOUND.playClick();
+        }
+        saveState();
+        renderStagePage();
+      });
+
       card.querySelector("#s4-reset-ok").addEventListener("click", function () {
-        s4.configText = buildSubdomainNginxConf("library-svc:4000", "register-svc:5000");
-        s4.draftRoutes = { library: "library-svc:4000", register: "register-svc:5000" };
+        s4.configText = buildSubdomainNginxConf("library-svc:4000", "register-svc:5000", "main-web:3000");
+        s4.draftRoutes = { main: "main-web:3000", library: "library-svc:4000", register: "register-svc:5000" };
         s4.appliedRoutes = Object.assign({}, s4.draftRoutes);
         s4.lastReloadError = false;
         state.browserHost = "rank0tech.ac.th";
         state.browserPath = "/";
-        s4.lastReloadMsg = "คืนค่า 200 OK แล้ว ลองแก้ proxy_pass ของ sinfo.rank0tech.ac.th เป็น http://offline-node:9999; แล้วกด Reload";
+        s4.lastReloadMsg = "คืนค่า 200 OK แล้ว ลองแก้ proxy_pass เป็น IP ที่ไม่มีจริง (เช่น http://10.10.10.2;) หรือกดปุ่มลัดแล้ว Reload";
         pushNetworkTrace(BROWSER.evaluate(state), "reload");
+        SOUND.playClick();
         saveState();
         renderStagePage();
         refreshVisualMonitors();
@@ -5368,27 +5654,44 @@
         }
 
         s4.lastReloadError = false;
-        s4.draftRoutes = { library: parsed.library, register: parsed.register };
+        s4.draftRoutes = { main: parsed.main, library: parsed.library, register: parsed.register };
         s4.appliedRoutes = Object.assign({}, s4.draftRoutes);
-        var libOk = s4.appliedRoutes.library === "library-svc:4000";
-        var regOk = s4.appliedRoutes.register === "register-svc:5000";
 
-        if (s4.appliedRoutes.library === "offline-node:9999" || s4.appliedRoutes.register === "offline-node:9999") {
-          state.browserHost = s4.appliedRoutes.register === "offline-node:9999" ? "sinfo.rank0tech.ac.th" : "library.rank0tech.ac.th";
+        var orderedChecks = [
+          { host: "sinfo.rank0tech.ac.th", target: parsed.register, expected: "register-svc:5000" },
+          { host: "library.rank0tech.ac.th", target: parsed.library, expected: "library-svc:4000" },
+          { host: "rank0tech.ac.th", target: parsed.main, expected: "main-web:3000" }
+        ];
+        var selEntry = orderedChecks.filter(function (c) { return c.host === s4.selectedHost; })[0];
+        var brokenEntry = selEntry && !isLiveNginxUpstream(selEntry.target)
+          ? selEntry
+          : orderedChecks.filter(function (c) { return !isLiveNginxUpstream(c.target); })[0];
+
+        if (brokenEntry) {
+          state.browserHost = brokenEntry.host;
           state.browserPath = "/";
-          unlockCrash("crash-502", "Reload Nginx แล้วเจอ 502 Bad Gateway เพราะมีซับโดเมนชี้ไป offline-node:9999");
+          s4.selectedHost = brokenEntry.host;
+          unlockCrash("crash-502", "Reload Nginx แล้วเจอ 502 Bad Gateway เพราะ " + brokenEntry.host + " ชี้ไป " + brokenEntry.target);
           markObjective("stage-4", "obj-4-crash");
           triggerImpactFx("502 Bad Gateway", "offline-node");
-          s4.lastReloadMsg = "สำเร็จ (502 Bad Gateway): " + state.browserHost + " พ่น 502 ทั้งที่ rank0tech.ac.th ยังเปิดได้ปกติ";
-        } else if (libOk && regOk) {
-          state.browserHost = "sinfo.rank0tech.ac.th";
-          state.browserPath = "/";
-          pushFeed("Nginx", "เส้นทางทั้ง 3 ซับโดเมนทำงานปกติ (200 OK)", "ok");
-          s4.lastReloadMsg = "ตอนนี้เส้นทางปกติ 200 OK อยู่ ลองแก้ sinfo.rank0tech.ac.th ให้ชี้ไป offline-node:9999 แล้วกด Reload เพื่อจำลอง 502";
+          s4.lastReloadMsg = "สำเร็จ (502 Bad Gateway): " + brokenEntry.host + " ชี้ไป " + brokenEntry.target + " แล้วพ่น 502";
         } else {
-          state.browserHost = !regOk ? "sinfo.rank0tech.ac.th" : "library.rank0tech.ac.th";
-          state.browserPath = "/";
-          s4.lastReloadMsg = "ส่งซับโดเมนผิดบริการ (200 OK ผิดหน้า) ลองชี้ไป offline-node:9999 เพื่อดูอาการ 502 Bad Gateway";
+          var mismatchEntry = selEntry && selEntry.target !== selEntry.expected
+            ? selEntry
+            : orderedChecks.filter(function (c) { return c.target !== c.expected; })[0];
+          if (!mismatchEntry) {
+            state.browserHost = "sinfo.rank0tech.ac.th";
+            state.browserPath = "/";
+            pushFeed("Nginx", "เส้นทางทั้ง 3 ซับโดเมนทำงานปกติ (200 OK)", "ok");
+            SOUND.playPacket();
+            s4.lastReloadMsg = "ตอนนี้เส้นทางปกติ 200 OK อยู่ ลองแก้ปลายทางเป็น IP/พอร์ตที่ไม่มีจริง (เช่น 10.10.10.2) แล้วกด Reload";
+          } else {
+            state.browserHost = mismatchEntry.host;
+            state.browserPath = "/";
+            s4.selectedHost = mismatchEntry.host;
+            SOUND.playQuizWrong();
+            s4.lastReloadMsg = "ส่งซับโดเมนผิดบริการ (200 OK ผิดหน้า) ลองชี้ไป IP/พอร์ตที่ปิดอยู่เพื่อดูอาการ 502 Bad Gateway";
+          }
         }
         pushNetworkTrace(BROWSER.evaluate(state), "reload");
         saveState();

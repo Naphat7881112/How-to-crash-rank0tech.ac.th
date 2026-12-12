@@ -12,20 +12,23 @@
 
   function resolveStage4Target(host, routes) {
     var h = host || "rank0tech.ac.th";
-    var r = routes || { library: "library-svc:4000", register: "register-svc:5000" };
-    var targetStr = "main-web:3000";
+    var r = routes || { main: "main-web:3000", library: "library-svc:4000", register: "register-svc:5000" };
+    var targetStr = r.main || "main-web:3000";
     if (h.indexOf("library.") === 0) targetStr = r.library || "library-svc:4000";
     else if (h.indexOf("sinfo.") === 0) targetStr = r.register || "register-svc:5000";
 
     var nodeId = "offline-node";
-    if (targetStr === "main-web:3000") nodeId = "main-web";
-    else if (targetStr === "library-svc:4000") nodeId = "library-svc";
-    else if (targetStr === "register-svc:5000") nodeId = "register-svc";
+    if (targetStr === "main-web:3000" || targetStr === "10.0.1.11:3000") nodeId = "main-web";
+    else if (targetStr === "library-svc:4000" || targetStr === "10.0.1.12:4000") nodeId = "library-svc";
+    else if (targetStr === "register-svc:5000" || targetStr === "10.0.1.13:5000") nodeId = "register-svc";
 
     var dstIp = "10.0.1.99:9999";
     if (nodeId === "main-web") dstIp = "10.0.1.11:3000";
     else if (nodeId === "library-svc") dstIp = "10.0.1.12:4000";
     else if (nodeId === "register-svc") dstIp = "10.0.1.13:5000";
+    else if (targetStr && targetStr !== "offline-node:9999") {
+      dstIp = targetStr.indexOf(":") === -1 ? targetStr + ":80" : targetStr;
+    }
 
     return { nodeId: nodeId, targetStr: targetStr, dstIp: dstIp };
   }
@@ -84,7 +87,7 @@
                 "TLS": "TLS 1.3 Valid",
                 "Status Code": "รอส่งต่อภายใน"
               }),
-            makeHop(2, "ส่งต่อตาม server_name ไปยัง " + tInc.nodeId, "proxy-1", tInc.nodeId, "Proxy Pass", okRoute ? "ok" : "error",
+            makeHop(2, "ส่งต่อตาม server_name ไปยัง " + tInc.targetStr, "proxy-1", tInc.nodeId, "Proxy Pass", okRoute ? "ok" : "error",
               okRoute ? "Nginx จับคู่ Host " + host + " และส่งต่อไปยังพอร์ตภายในพร้อม XFF" : "Nginx ชี้เส้นทางไปยังพอร์ตที่ปิดอยู่",
               {
                 "Src IP": proxyPriv,
@@ -665,7 +668,7 @@
             "TLS": "TLS 1.3 Valid",
             "Status Code": "Matching Virtual Host"
           }),
-        makeHop(2, "proxy_pass ไปยัง " + t4.nodeId, "proxy-1", t4.nodeId, "Proxy Pass", ok4 ? "ok" : "error",
+        makeHop(2, "proxy_pass ไปยัง " + t4.targetStr, "proxy-1", t4.nodeId, "Proxy Pass", ok4 ? "ok" : "error",
           "ชี้ปลายทางตามค่าที่ตั้งในเมนู Nginx -> " + t4.dstIp,
           {
             "Src IP": proxyPriv,

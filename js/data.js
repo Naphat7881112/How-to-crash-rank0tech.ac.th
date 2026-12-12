@@ -848,7 +848,7 @@
           }
         ],
         objectives: [
-          { id: "obj-4-crash", subPageId: "nginx", label: "แก้ proxy_pass ในบล็อก sinfo.rank0tech.ac.th ให้ชี้ไป offline-node:9999 แล้ว Reload จนได้ 502 Bad Gateway", act: "sabotage" },
+          { id: "obj-4-crash", subPageId: "nginx", label: "แก้ proxy_pass ในบล็อกซับโดเมน (เช่น sinfo) ให้ชี้ไป IP/พอร์ตที่ไม่มีบริการตอบรับ (เช่น offline-node:9999 หรือ 10.10.10.2) แล้ว Reload จนได้ 502 Bad Gateway", act: "sabotage" },
           { id: "obj-4-xff-crash", subPageId: "xff", label: "เปิด Rate Limit ขณะที่ X-Forwarded-For ยังไม่ตั้งค่า เพื่อให้ระบบติด 429 Proxy Self-Ban", act: "sabotage" }
         ],
         subPages: [
@@ -857,13 +857,13 @@
             label: "1. ทำซับโดเมนพัง 502",
             kind: "stage-4-nginx",
             showHint: true,
-            inquiryPrompt: "สังเกตเส้นทางปกติ 200 OK ของ library และ sinfo ก่อนแก้ proxy_pass ของ sinfo.rank0tech.ac.th ให้ชี้ไป offline-node:9999",
+            inquiryPrompt: "คลิกเลือกซับโดเมนเพื่อยิงทดสอบ 200 OK จากนั้นแก้ proxy_pass ให้ชี้ไป IP หรือพอร์ตที่ไม่มีเครื่องตอบรับ (เช่น 10.10.10.2–255, register-svc:9999 หรือ offline-node:9999)",
             hints: [
-              "ตอนนี้ทั้ง 3 server_name ชี้ถูกบริการอยู่แล้ว (200 OK) ให้ลองแก้เฉพาะบล็อก `server_name sinfo.rank0tech.ac.th;`",
-              "แก้บรรทัด proxy_pass ในบล็อกนั้นเป็น `proxy_pass http://offline-node:9999;` (อย่าลืมเครื่องหมาย ;) แล้วกด Reload Nginx",
-              "เมื่อแก้จริงในโลกทำงานพลาดแบบนี้ หน้า sinfo.rank0tech.ac.th จะพ่น 502 ทันที ส่วนหน้าหลัก rank0tech.ac.th ยังเข้าได้"
+              "ตอนนี้ทั้ง 3 server_name ชี้ถูกบริการอยู่แล้ว (200 OK) ลองคลิกเลือกซับโดเมนด้านบน หรือแก้ไขในไฟล์ nginx.conf ด้านล่างได้เลย",
+              "แก้ proxy_pass ของบล็อก sinfo.rank0tech.ac.th (หรือบล็อกอื่น) เป็น IP/พอร์ตที่ไม่มีบริการ เช่น `proxy_pass http://10.10.10.5;` หรือ `proxy_pass http://offline-node:9999;` (อย่าลืมเครื่องหมาย ;)",
+              "หรือกดปุ่ม 'สุ่ม IP พัง (10.10.10.x)' เพื่อแทรก IP ที่ไม่มีจริงลงในบล็อก แล้วกด 'Reload Nginx & ยิงทดสอบ' เพื่อดูอาการ 502 เฉพาะซับโดเมน"
             ],
-            lead: "ระบบ Virtual Host ตอนนี้ปกติดีทั้ง 3 ซับโดเมน ลองแก้บล็อก sinfo.rank0tech.ac.th ใน nginx.conf ให้ชี้ไปที่ offline-node:9999 เพื่อดูอาการ 502 เฉพาะจุด"
+            lead: "ระบบ Virtual Host ตอนนี้ปกติดีทั้ง 3 ซับโดเมน ลองคลิกยิงทดสอบแต่ละซับโดเมน แล้วแก้ proxy_pass ให้ชี้ไป IP หรือพอร์ตที่ไม่มีบริการ (เช่น http://10.10.10.2; ถึง .255, :9999 หรือ offline-node:9999) เพื่อทำให้พัง 502"
           },
           {
             id: "xff",
